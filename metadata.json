@@ -1,0 +1,8 @@
+{
+  "name": "Apex Enterprise Hub",
+  "description": "Your Ultimate Partner for Elite Workforce Solutions, Facilities Support, Corporate Branding, Digital Agency & AI Automation in Oman.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
