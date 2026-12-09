@@ -6,8 +6,7 @@ import path from 'node:path';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import { GoogleGenAI, Modality, ThinkingLevel, Type } from '@google/genai';
-import type { LiveServerMessage } from '@google/genai';
+import { GoogleGenAI, Modality, ThinkingLevel, Type, type FunctionDeclaration, type LiveServerMessage, type Part } from '@google/genai';
 import { DEFAULT_SITE_CONTENT } from './src/data/defaultCms.ts';
 import {
   ALLOWED_SERVICE_CATEGORIES,
@@ -15,7 +14,12 @@ import {
   sanitizeSafeUrl,
   validateAiChatInput,
   validateInquiryInput,
+  validateQuickBookingInput,
 } from './src/lib/validation.ts';
+import {
+  buildFaqContextText,
+  getContextualFollowUps,
+} from './src/lib/assistantFaq.ts';
 import {
   buildLiveSessionConfig,
   inferRecommendedServiceFromText,
@@ -380,6 +384,77 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // Public customer deal & service booking route (used by AI Assistant quick-book & conversational deals)
+  app.post('/api/bookings', async (req, res) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkRateLimit(clientIp)) {
+      res.status(429).json({
+        error: 'Too many requests. Please wait a few minutes before trying again.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const validation = validateQuickBookingInput({
+      fullName: typeof body.fullName === 'string' ? body.fullName : '',
+      phone: typeof body.phone === 'string' ? body.phone : '',
+      email: typeof body.email === 'string' ? body.email : '',
+      companyName: typeof body.companyName === 'string' ? body.companyName : '',
+      serviceCategory:
+        typeof body.serviceCategory === 'string' ? body.serviceCategory : 'Other',
+      preferredContactMethod:
+        typeof body.preferredContactMethod === 'string'
+          ? body.preferredContactMethod
+          : 'WhatsApp',
+      dealSummary: typeof body.dealSummary === 'string' ? body.dealSummary : '',
+      preferredSchedule:
+        typeof body.preferredSchedule === 'string' ? body.preferredSchedule : '',
+    });
+
+    if (!validation.valid) {
+      res.status(400).json({
+        error:
+          Object.values(validation.errors)[0] || 'Please review the booking details.',
+        errors: validation.errors,
+      });
+      return;
+    }
+
+    try {
+      const store = await readStore();
+      const newRecord: InquiryRecord = {
+        id: crypto.randomUUID(),
+        fullName: validation.normalized.fullName,
+        companyName: validation.normalized.companyName,
+        email: validation.normalized.email,
+        phone: validation.normalized.phone,
+        serviceCategory: validation.normalized.serviceCategory,
+        preferredContactMethod: validation.normalized.preferredContactMethod,
+        projectDetails: validation.normalized.projectDetails,
+        status: 'new',
+        createdAt: new Date().toISOString(),
+      };
+      store.inquiries.unshift(newRecord);
+      await writeStore(store);
+
+      res.status(201).json({
+        id: newRecord.id,
+        fullName: newRecord.fullName,
+        phone: newRecord.phone,
+        email: newRecord.email,
+        serviceCategory: newRecord.serviceCategory,
+        dealSummary: typeof body.dealSummary === 'string' ? body.dealSummary.trim() : '',
+        preferredContactMethod: newRecord.preferredContactMethod,
+        createdAt: newRecord.createdAt,
+        message: 'Deal booking confirmed! Our team in Oman will reach out shortly.',
+      });
+    } catch {
+      res.status(500).json({
+        error: 'Unable to save booking right now. Please try again.',
+      });
+    }
+  });
+
   // Public AI Assistant (Gemini 4 Hydrogen proxy grounded in live CMS content)
   app.post('/api/ai-assistant', async (req, res) => {
     const clientIp = req.ip || 'unknown';
@@ -422,15 +497,17 @@ async function startServer(): Promise<void> {
         )
         .join('\n');
 
+      const faqContext = buildFaqContextText();
       const systemInstruction = [
-        `You are the Executive AI Concierge for Apex Enterprise Hub in Oman.`,
-        `Respond exclusively in ${validation.language === 'ar' ? 'Arabic (professional Modern Standard Arabic suited for Gulf business)' : 'English'}.`,
-        `Keep replies refined, concise (2 to 4 crisp sentences), practical, and executive-grade.`,
-        `Only state facts from the verified company profile below. Never invent pricing, fake client names, certifications, years of experience, or guaranteed SLAs.`,
+        `You are Noor, a warm, friendly human coordinator at Apex Enterprise Hub in Oman.`,
+        `Respond exclusively in ${validation.language === 'ar' ? 'natural, warm everyday Arabic suited for customers in Oman' : 'natural, friendly everyday English'}.`,
+        `Talk like a real helpful person—warm, relaxed, approachable, using everyday phrasing (no stiff corporate jargon or robotic disclaimers) in 2 to 4 clear sentences.`,
+        `Only state facts from the verified company profile and Q&A guide below. Never invent fixed prices, fake client names, or unverified guarantees.`,
         `Company Contact: Phone/WhatsApp ${store.content.contactInfo.phone}, Email ${store.content.contactInfo.email}, Location ${store.content.contactInfo.location.en}, Hours ${store.content.contactInfo.businessHours.en}.`,
         `Available Services:\n${serviceSummary}`,
-        `If the visitor's inquiry matches one of our service categories, set "recommendedService" to the exact matching value from: ${ALLOWED_SERVICE_CATEGORIES.join(', ')}. Otherwise set "recommendedService" to "".`,
-        `Provide up to 2 short, helpful next questions in "followUpSuggestions" in ${validation.language === 'ar' ? 'Arabic' : 'English'}.`,
+        `Verified Customer Q&A:\n${faqContext}`,
+        `If the visitor asks about a service or bundle deal, set "recommendedService" to the closest matching value from: ${ALLOWED_SERVICE_CATEGORIES.join(', ')}. Otherwise set "recommendedService" to "".`,
+        `Provide 2 natural, helpful next questions or actions in "followUpSuggestions" in ${validation.language === 'ar' ? 'Arabic' : 'English'}.`,
       ].join('\n\n');
 
       const contents = [
@@ -597,18 +674,66 @@ async function startServer(): Promise<void> {
       const serviceSummary = publishedServices
         .map(
           (s) =>
-            `- [${s.dropdownOption}] ${s.title.en} (${s.title.ar}): ${s.description.en}`,
+            `- [${s.dropdownOption}] ${s.title.en} (${s.title.ar}): ${s.description.en} | Benefits: ${s.benefits.en.join(', ')}`,
         )
         .join('\n');
-
+      const faqContext = buildFaqContextText();
       const systemInstruction = [
-        'You are the Executive AI Concierge for Apex Enterprise Hub in Oman.',
-        `Respond exclusively in ${validation.language === 'ar' ? 'Arabic (refined Gulf corporate Arabic)' : 'English'}.`,
-        'Reply immediately in 1 to 3 crisp, executive sentences. Plain text only (no markdown bullets or JSON).',
-        'Only state verified facts from the company profile below.',
-        `Contact: Phone/WhatsApp ${store.content.contactInfo.phone}, Email ${store.content.contactInfo.email}, Location ${store.content.contactInfo.location.en}.`,
+        'You are Noor, a warm, friendly human coordinator for Apex Enterprise Hub in Oman.',
+        `Respond exclusively in ${validation.language === 'ar' ? 'warm, natural everyday Arabic suited for customers in Oman' : 'warm, friendly, conversational English'}.`,
+        'Write like a real helpful person chatting naturally—friendly, relaxed, clear, and genuine (2 to 4 concise plain-text sentences, no markdown bullets, headings, or robotic stiffness).',
+        'Answer questions warmly using the verified services and Q&A guide below. When a customer seems interested in booking a service, getting a custom quote, or arranging a bundle deal, smoothly offer to book it for them right here—just ask naturally for their name, WhatsApp/phone number, and brief details if they haven’t shared them yet.',
+        'As soon as a customer provides their name, phone/WhatsApp number, and what service or deal they want, call the bookCustomerDeal tool immediately so their booking is saved.',
+        'Never invent fixed prices or fake promises. If someone asks cost, explain honestly that quotes are tailored cleanly to scope/quantity and offer to book a free custom deal quote right away.',
+        `Contact: Phone/WhatsApp ${store.content.contactInfo.phone}, Email ${store.content.contactInfo.email}, Location ${store.content.contactInfo.location.en}, Hours ${store.content.contactInfo.businessHours.en}.`,
         `Services:\n${serviceSummary}`,
+        `Verified Customer Q&A:\n${faqContext}`,
       ].join('\n\n');
+
+      const bookCustomerDealTool: FunctionDeclaration = {
+        name: 'bookCustomerDeal',
+        description:
+          'Books a verified customer service deal, quote request, or appointment with Apex Enterprise Hub once the customer provides their name, phone/WhatsApp number, and service or deal details.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: {
+            fullName: {
+              type: Type.STRING,
+              description: 'Customer full name or first and last name.',
+            },
+            phone: {
+              type: Type.STRING,
+              description: 'Customer phone or WhatsApp number (e.g. +968 9XXX XXXX).',
+            },
+            email: {
+              type: Type.STRING,
+              description: 'Optional email address if the customer shared one.',
+            },
+            companyName: {
+              type: Type.STRING,
+              description: 'Optional company or villa/building name.',
+            },
+            serviceCategory: {
+              type: Type.STRING,
+              description: `Must be one of: ${ALLOWED_SERVICE_CATEGORIES.join(', ')}`,
+            },
+            preferredContactMethod: {
+              type: Type.STRING,
+              description: 'WhatsApp, Phone, or Email. Default to WhatsApp.',
+            },
+            dealSummary: {
+              type: Type.STRING,
+              description:
+                'Clear summary of the customer deal, service needed, location in Oman, or bundle scope.',
+            },
+            preferredSchedule: {
+              type: Type.STRING,
+              description: 'Optional preferred date, day, or timing mentioned by the customer.',
+            },
+          },
+          required: ['fullName', 'phone', 'serviceCategory', 'dealSummary'],
+        },
+      };
 
       const contents = [
         ...validation.history.map((turn) => ({
@@ -621,20 +746,42 @@ async function startServer(): Promise<void> {
         },
       ];
 
-      const openStream = () =>
+      const openStream = (turnContents: typeof contents | Array<Record<string, unknown>>) =>
         ai.models.generateContentStream({
-          model: 'gemini-3.1-flash-lite',
-          contents,
+          model: 'gemini-4-hydrogen',
+          contents: turnContents as never,
           config: {
             systemInstruction,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            tools: [{ functionDeclarations: [bookCustomerDealTool] }],
           },
         });
 
       let fullText = '';
+      const capturedParts: Part[] = [];
+      let detectedCall: {
+        id?: string;
+        name: string;
+        args: Record<string, unknown>;
+      } | null = null;
+      let bookedDeal: Record<string, unknown> | null = null;
+
       try {
-        const stream = await openStream();
+        const stream = await openStream(contents);
         for await (const chunk of stream) {
+          const parts = chunk.candidates?.[0]?.content?.parts;
+          if (Array.isArray(parts)) {
+            for (const part of parts) {
+              capturedParts.push(part);
+              if (part.functionCall && part.functionCall.name === 'bookCustomerDeal' && !detectedCall) {
+                detectedCall = {
+                  id: part.functionCall.id,
+                  name: part.functionCall.name,
+                  args: (part.functionCall.args || {}) as Record<string, unknown>,
+                };
+              }
+            }
+          }
           const delta = chunk.text || '';
           if (delta) {
             fullText += delta;
@@ -654,8 +801,21 @@ async function startServer(): Promise<void> {
           throw firstErr;
         }
         await new Promise((resolve) => setTimeout(resolve, 400));
-        const retryStream = await openStream();
+        const retryStream = await openStream(contents);
         for await (const chunk of retryStream) {
+          const parts = chunk.candidates?.[0]?.content?.parts;
+          if (Array.isArray(parts)) {
+            for (const part of parts) {
+              capturedParts.push(part);
+              if (part.functionCall && part.functionCall.name === 'bookCustomerDeal' && !detectedCall) {
+                detectedCall = {
+                  id: part.functionCall.id,
+                  name: part.functionCall.name,
+                  args: (part.functionCall.args || {}) as Record<string, unknown>,
+                };
+              }
+            }
+          }
           const delta = chunk.text || '';
           if (delta) {
             fullText += delta;
@@ -664,24 +824,105 @@ async function startServer(): Promise<void> {
         }
       }
 
-      const recommendedService = inferRecommendedServiceFromText(
-        `${validation.message} ${fullText}`,
-      );
-      const followUpSuggestions =
-        validation.language === 'ar'
-          ? [
-              'ما هي خطوات البدء والتنسيق في عُمان؟',
-              'كيف يمكننا طلب عرض سعر مخصص؟',
-            ]
-          : [
-              'How quickly can Apex deploy this in Oman?',
-              'Can we schedule an executive consultation?',
-            ];
+      if (detectedCall) {
+        const rawArgs = detectedCall.args;
+        const quickCheck = validateQuickBookingInput({
+          fullName: typeof rawArgs.fullName === 'string' ? rawArgs.fullName : '',
+          phone: typeof rawArgs.phone === 'string' ? rawArgs.phone : '',
+          email: typeof rawArgs.email === 'string' ? rawArgs.email : '',
+          companyName: typeof rawArgs.companyName === 'string' ? rawArgs.companyName : '',
+          serviceCategory:
+            typeof rawArgs.serviceCategory === 'string' ? rawArgs.serviceCategory : 'Other',
+          preferredContactMethod:
+            typeof rawArgs.preferredContactMethod === 'string'
+              ? rawArgs.preferredContactMethod
+              : 'WhatsApp',
+          dealSummary: typeof rawArgs.dealSummary === 'string' ? rawArgs.dealSummary : '',
+          preferredSchedule:
+            typeof rawArgs.preferredSchedule === 'string' ? rawArgs.preferredSchedule : '',
+        });
+
+        let toolResult: Record<string, unknown>;
+        if (quickCheck.valid) {
+          const latestStore = await readStore();
+          const newRecord: InquiryRecord = {
+            id: crypto.randomUUID(),
+            fullName: quickCheck.normalized.fullName,
+            companyName: quickCheck.normalized.companyName,
+            email: quickCheck.normalized.email,
+            phone: quickCheck.normalized.phone,
+            serviceCategory: quickCheck.normalized.serviceCategory,
+            preferredContactMethod: quickCheck.normalized.preferredContactMethod,
+            projectDetails: quickCheck.normalized.projectDetails,
+            status: 'new',
+            createdAt: new Date().toISOString(),
+          };
+          latestStore.inquiries.unshift(newRecord);
+          await writeStore(latestStore);
+
+          bookedDeal = {
+            id: newRecord.id,
+            fullName: newRecord.fullName,
+            phone: newRecord.phone,
+            serviceCategory: newRecord.serviceCategory,
+            dealSummary:
+              typeof rawArgs.dealSummary === 'string' ? rawArgs.dealSummary.trim() : '',
+            preferredContactMethod: newRecord.preferredContactMethod,
+            createdAt: newRecord.createdAt,
+          };
+          toolResult = {
+            saved: true,
+            bookingId: newRecord.id,
+            serviceCategory: newRecord.serviceCategory,
+            contactPhone: newRecord.phone,
+          };
+        } else {
+          toolResult = {
+            saved: false,
+            errors: quickCheck.errors,
+          };
+        }
+
+        const followUpContents = [
+          ...contents,
+          { role: 'model', parts: capturedParts },
+          {
+            role: 'user',
+            parts: [
+              {
+                functionResponse: {
+                  id: detectedCall.id,
+                  name: detectedCall.name,
+                  response: toolResult,
+                },
+              },
+            ],
+          },
+        ];
+
+        const confirmStream = await openStream(followUpContents);
+        for await (const chunk of confirmStream) {
+          const delta = chunk.text || '';
+          if (delta) {
+            fullText += delta;
+            writeEvent({ delta });
+          }
+        }
+      }
+
+      const recommendedService =
+        (bookedDeal && typeof bookedDeal.serviceCategory === 'string'
+          ? bookedDeal.serviceCategory
+          : '') || inferRecommendedServiceFromText(`${validation.message} ${fullText}`);
+      const followUpSuggestions = bookedDeal
+        ? []
+        : getContextualFollowUps(recommendedService, validation.language);
 
       writeEvent({
         done: true,
         recommendedService,
         followUpSuggestions,
+        bookingConfirmed: bookedDeal || undefined,
       });
       res.end();
     } catch (err: unknown) {
@@ -970,6 +1211,7 @@ async function startServer(): Promise<void> {
           publishedServices
             .map((s) => `- [${s.dropdownOption}] ${s.title.en}: ${s.description.en}`)
             .join('\n'),
+        `Verified Customer Q&A:\n${buildFaqContextText()}`,
       ].join('\n\n');
 
       const built = buildLiveSessionConfig({

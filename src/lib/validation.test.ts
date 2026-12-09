@@ -8,7 +8,13 @@ import {
   filterInquiries,
   validateAiChatInput,
   parseAiAssistantPayload,
+  validateQuickBookingInput,
 } from './validation';
+import {
+  ASSISTANT_FAQ_ITEMS,
+  getContextualFollowUps,
+  buildFaqContextText,
+} from './assistantFaq';
 import type { InquiryRecord, ShowcaseItem } from '../types/cms';
 
 test('validateAiChatInput validates message, caps history, and normalizes language', () => {
@@ -209,4 +215,68 @@ test('filterShowcaseItems and filterInquiries filter accurately', () => {
   assert.equal(filterInquiries(inquiries, 'all', '').length, 2);
   assert.equal(filterInquiries(inquiries, 'new', '').length, 1);
   assert.equal(filterInquiries(inquiries, 'all', 'coastal').length, 1);
+});
+
+test('validateQuickBookingInput accepts WhatsApp-only deals without email and validates required fields', () => {
+  const validBooking = validateQuickBookingInput({
+    fullName: 'Salim Al Harthy',
+    phone: '+968 9870 1234',
+    companyName: 'Oman Cool LLC',
+    serviceCategory: 'AC Maintenance',
+    preferredContactMethod: 'WhatsApp',
+    dealSummary: 'Split AC servicing for 4 units this Friday',
+    preferredSchedule: 'Friday 10am',
+  });
+  assert.equal(validBooking.valid, true);
+  assert.deepEqual(validBooking.errors, {});
+  assert.equal(validBooking.normalized.email, 'Booked via Assistant');
+  assert.equal(validBooking.normalized.serviceCategory, 'AC Maintenance');
+  assert.equal(validBooking.normalized.preferredContactMethod, 'WhatsApp');
+  assert.match(validBooking.normalized.projectDetails, /^\[Booked via Apex Assistant\]/);
+  assert.match(validBooking.normalized.projectDetails, /Friday 10am/);
+
+  const unknownCategoryBooking = validateQuickBookingInput({
+    fullName: 'Nadia Al Zadjali',
+    phone: '+96891234567',
+    email: 'nadia@example.om',
+    serviceCategory: 'Something Else',
+    dealSummary: 'Custom villa deep clean package',
+  });
+  assert.equal(unknownCategoryBooking.valid, true);
+  assert.equal(unknownCategoryBooking.normalized.serviceCategory, 'Other');
+  assert.equal(unknownCategoryBooking.normalized.email, 'nadia@example.om');
+
+  const invalidBooking = validateQuickBookingInput({
+    fullName: 'A',
+    phone: '12',
+    email: 'bad-email',
+    serviceCategory: '',
+    dealSummary: 'hi',
+  });
+  assert.equal(invalidBooking.valid, false);
+  assert.ok(invalidBooking.errors.fullName);
+  assert.ok(invalidBooking.errors.phone);
+  assert.ok(invalidBooking.errors.email);
+  assert.ok(invalidBooking.errors.dealSummary);
+});
+
+test('assistantFaq helpers provide bilingual Q&A items and contextual follow-ups', () => {
+  assert.equal(ASSISTANT_FAQ_ITEMS.length, 6);
+  for (const item of ASSISTANT_FAQ_ITEMS) {
+    assert.ok(item.question.en.length > 5);
+    assert.ok(item.question.ar.length > 5);
+    assert.ok(item.answer.en.length > 10);
+    assert.ok(item.answer.ar.length > 10);
+  }
+
+  const acFollowUps = getContextualFollowUps('AC Maintenance', 'en');
+  assert.equal(acFollowUps.length, 2);
+  assert.match(acFollowUps[1], /Book AC/i);
+
+  const fallbackAr = getContextualFollowUps('Unknown', 'ar');
+  assert.equal(fallbackAr.length, 2);
+
+  const faqContext = buildFaqContextText();
+  assert.match(faqContext, /Q: What services & bundle deals do you offer\?/);
+  assert.match(faqContext, /24\/7 across Oman/);
 });

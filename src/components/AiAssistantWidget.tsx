@@ -3,7 +3,10 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarCheck,
+  CheckCircle2,
   Globe,
+  HelpCircle,
   Maximize2,
   MessageSquare,
   Mic,
@@ -18,6 +21,12 @@ import type { Language } from '../types/cms';
 import type { ResolvedTheme } from '../lib/theme';
 import { ApexAssistantOrb } from './ApexAssistantOrb';
 import type { VoiceCoreState } from './VoiceCore3DCanvas';
+import { ALLOWED_SERVICE_CATEGORIES } from '../lib/validation';
+import {
+  ASSISTANT_FAQ_ITEMS,
+  getContextualFollowUps,
+  type AssistantFaqItem,
+} from '../lib/assistantFaq';
 import {
   TRANSLATION_TARGET_LANGUAGES,
   computeRmsLevel,
@@ -40,6 +49,14 @@ interface AiAssistantWidgetProps {
 
 type AssistantTab = 'text' | 'voice' | 'translate';
 
+interface BookedDealSummary {
+  id: string;
+  fullName: string;
+  phone: string;
+  serviceCategory: string;
+  dealSummary?: string;
+}
+
 interface ChatMessage {
   id: string;
   role: 'user' | 'model';
@@ -47,32 +64,21 @@ interface ChatMessage {
   badge?: string;
   recommendedService?: string;
   followUpSuggestions?: string[];
+  bookingConfirmed?: BookedDealSummary;
   isStreaming?: boolean;
 }
-
-const STARTER_PROMPTS: Record<Language, string[]> = {
-  en: [
-    'What services do you offer?',
-    'AC repair or deep cleaning',
-    'Website, logo, or AI bot',
-  ],
-  ar: [
-    'ما الخدمات التي تقدمها أبيكس؟',
-    'صيانة التكييف أو التنظيف',
-    'موقع إلكتروني أو شعار أو مساعد ذكي',
-  ],
-};
 
 interface ChatMessageBubbleProps {
   msg: ChatMessage;
   language: Language;
   streamingText: boolean;
+  onBookDeal: (serviceOption: string) => void;
   onSelectRecommendation: (serviceOption: string) => void;
   onSendFollowUp: (prompt: string) => void;
 }
 
 const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
-  ({ msg, language, streamingText, onSelectRecommendation, onSendFollowUp }) => {
+  ({ msg, language, streamingText, onBookDeal, onSelectRecommendation, onSendFollowUp }) => {
     const ArrowIcon = language === 'ar' ? ArrowLeft : ArrowRight;
 
     return (
@@ -82,7 +88,7 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
         }`}
       >
         <div
-          className={`max-w-[88%] px-3.5 py-2.5 rounded-2xl text-[13px] leading-relaxed ${
+          className={`max-w-[90%] px-3.5 py-2.5 rounded-2xl text-[13px] leading-relaxed ${
             msg.role === 'user'
               ? 'bg-[#17191D] dark:bg-[#E51E26] text-white rounded-ee-sm shadow-sm'
               : 'bg-white dark:bg-[#1D2026] border border-black/[0.08] dark:border-white/[0.14] text-[#17191D] dark:text-[#E5E7EB] rounded-ss-sm shadow-2xs'
@@ -98,19 +104,46 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
               (msg.isStreaming ? (language === 'en' ? 'Typing...' : 'يكتب...') : '')}
           </p>
 
-          {msg.role === 'model' && msg.recommendedService && !msg.isStreaming && (
-            <div className="mt-2.5 pt-2 border-t border-black/[0.06] dark:border-white/10">
+          {msg.role === 'model' && msg.bookingConfirmed && (
+            <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-xs">
+              <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 mb-1">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {language === 'en' ? 'Deal Booked!' : 'تم تأكيد الحجز!'}
+                </span>
+              </div>
+              <p className="text-[11.5px] text-[#17191D] dark:text-white/85">
+                {msg.bookingConfirmed.fullName} · {msg.bookingConfirmed.phone}
+              </p>
+              <p className="text-[11px] text-[#5A606A] dark:text-white/65">
+                {msg.bookingConfirmed.serviceCategory} · Ref #{msg.bookingConfirmed.id.slice(0, 6).toUpperCase()}
+              </p>
+            </div>
+          )}
+
+          {msg.role === 'model' && msg.recommendedService && !msg.bookingConfirmed && !msg.isStreaming && (
+            <div className="mt-2.5 pt-2 border-t border-black/[0.06] dark:border-white/10 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onBookDeal(msg.recommendedService || '')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E51E26] hover:bg-[#c8181f] text-white text-[11.5px] font-semibold transition-colors cursor-pointer"
+              >
+                <CalendarCheck className="w-3 h-3" />
+                <span>
+                  {language === 'en' ? 'Book This Deal' : 'احجز هذا العرض'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => onSelectRecommendation(msg.recommendedService || '')}
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E51E26] dark:text-[#FF6B71] hover:text-[#b9151c] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#5A606A] dark:text-white/75 hover:text-[#E51E26] transition-colors cursor-pointer"
               >
                 <span>
                   {language === 'en'
-                    ? `Request ${msg.recommendedService}`
-                    : `اطلب خدمة: ${msg.recommendedService}`}
+                    ? `Full form (${msg.recommendedService})`
+                    : `النموذج الكامل`}
                 </span>
-                <ArrowIcon className="w-3.5 h-3.5" />
+                <ArrowIcon className="w-3 h-3" />
               </button>
             </div>
           )}
@@ -153,6 +186,16 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [expanded, setExpanded] = useState(false);
 
+  // Quick Q&A drawer and inline Customer Deal Booking state
+  const [showAllFaqs, setShowAllFaqs] = useState(false);
+  const [showBookingSheet, setShowBookingSheet] = useState(false);
+  const [bookName, setBookName] = useState('');
+  const [bookPhone, setBookPhone] = useState('');
+  const [bookService, setBookService] = useState<string>(ALLOWED_SERVICE_CATEGORIES[0]);
+  const [bookDetails, setBookDetails] = useState('');
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
+  const [bookingFormError, setBookingFormError] = useState('');
+
   const voiceName = 'Zephyr';
   const [targetLang, setTargetLang] = useState<string>(language === 'ar' ? 'en' : 'ar');
   const [voiceStatus, setVoiceStatus] = useState<'idle' | 'connecting' | 'live'>('idle');
@@ -191,10 +234,13 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
   }, [activeTab]);
 
   useEffect(() => {
-    if (feedRef.current) {
+    if (!feedRef.current) return;
+    if (messages.length === 0 && showBookingSheet) {
+      feedRef.current.scrollTop = 0;
+    } else {
       feedRef.current.scrollTop = feedRef.current.scrollHeight;
     }
-  }, [messages.length, streamingText, voiceStatus, activeTab]);
+  }, [messages.length, streamingText, voiceStatus, activeTab, showBookingSheet]);
 
   const clearAudioQueue = useCallback(() => {
     activeOutputSourcesRef.current.forEach((src) => {
@@ -685,6 +731,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
                 done?: boolean;
                 recommendedService?: string;
                 followUpSuggestions?: string[];
+                bookingConfirmed?: BookedDealSummary;
                 error?: string;
               };
 
@@ -715,6 +762,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
                           followUpSuggestions: Array.isArray(evt.followUpSuggestions)
                             ? evt.followUpSuggestions
                             : [],
+                          bookingConfirmed: evt.bookingConfirmed,
                         }
                       : m,
                   ),
@@ -774,6 +822,140 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       onOpenChange(false);
     },
     [onOpenChange, onSelectRecommendedService],
+  );
+
+  const openQuickBookDeal = useCallback(
+    (serviceOption?: string) => {
+      if (serviceOption && ALLOWED_SERVICE_CATEGORIES.includes(serviceOption as (typeof ALLOWED_SERVICE_CATEGORIES)[number])) {
+        setBookService(serviceOption);
+      }
+      setBookingFormError('');
+      setActiveTab('text');
+      setShowBookingSheet(true);
+    },
+    [],
+  );
+
+  const handleFaqSelect = useCallback(
+    (item: AssistantFaqItem) => {
+      const qId = `faq-u-${Date.now()}`;
+      const aId = `faq-m-${Date.now() + 1}`;
+      setMessages((prev) => [
+        ...prev,
+        { id: qId, role: 'user', text: item.question[language] },
+        {
+          id: aId,
+          role: 'model',
+          text: item.answer[language],
+          recommendedService:
+            item.serviceCategory === 'Other' ? '' : item.serviceCategory,
+          followUpSuggestions: getContextualFollowUps(item.serviceCategory, language),
+        },
+      ]);
+      setShowAllFaqs(false);
+    },
+    [language],
+  );
+
+  const handleFollowUpAction = useCallback(
+    (prompt: string) => {
+      const lower = prompt.toLowerCase();
+      if (
+        lower.includes('book') ||
+        lower.includes('deal') ||
+        lower.includes('احجز') ||
+        lower.includes('عرض')
+      ) {
+        const inferred = inferRecommendedServiceFromText(prompt);
+        openQuickBookDeal(inferred || undefined);
+        return;
+      }
+      sendMessage(prompt);
+    },
+    [openQuickBookDeal, sendMessage],
+  );
+
+  const handleBookingSubmit = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (bookingSubmitting) return;
+      setBookingFormError('');
+      setBookingSubmitting(true);
+
+      try {
+        const res = await fetch('/api/bookings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fullName: bookName,
+            phone: bookPhone,
+            serviceCategory: bookService,
+            preferredContactMethod: 'WhatsApp',
+            dealSummary: bookDetails,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          id?: string;
+          fullName?: string;
+          phone?: string;
+          serviceCategory?: string;
+          dealSummary?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.id) {
+          setBookingFormError(
+            data.error ||
+              (language === 'ar'
+                ? 'يرجى التحقق من البيانات المدخلة.'
+                : 'Please check your name, phone, and details.'),
+          );
+          return;
+        }
+
+        const booked: BookedDealSummary = {
+          id: data.id,
+          fullName: data.fullName || bookName.trim(),
+          phone: data.phone || bookPhone.trim(),
+          serviceCategory: data.serviceCategory || bookService,
+          dealSummary: data.dealSummary || bookDetails.trim(),
+        };
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `bk-u-${Date.now()}`,
+            role: 'user',
+            text:
+              language === 'ar'
+                ? `حجز عرض: ${booked.serviceCategory} — ${booked.dealSummary || ''}`
+                : `Book deal: ${booked.serviceCategory} — ${booked.dealSummary || ''}`,
+          },
+          {
+            id: `bk-m-${Date.now() + 1}`,
+            role: 'model',
+            text:
+              language === 'ar'
+                ? `يسعدنا خدمتك يا ${booked.fullName}! تم تسجيل طلبك وحجز العرض بنجاح، وسيتواصل معك فريقنا قريباً على الرقم ${booked.phone}.`
+                : `Got it, ${booked.fullName}! You’re all booked—our Apex team in Oman will message you shortly on ${booked.phone} to finalize your deal.`,
+            bookingConfirmed: booked,
+          },
+        ]);
+
+        setBookName('');
+        setBookPhone('');
+        setBookDetails('');
+        setShowBookingSheet(false);
+      } catch {
+        setBookingFormError(
+          language === 'ar'
+            ? 'تعذر حفظ الحجز الآن. يرجى المحاولة مرة أخرى.'
+            : 'Unable to save booking right now. Please try again.',
+        );
+      } finally {
+        setBookingSubmitting(false);
+      }
+    },
+    [bookDetails, bookName, bookPhone, bookService, bookingSubmitting, language],
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -1094,14 +1276,14 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
                 className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F5F5F6] dark:bg-[#121418]"
               >
                 {messages.length === 0 ? (
-                  <div className="space-y-4">
+                  <div className="space-y-3.5">
                     <div
                       className={`flex flex-col items-center text-center px-2 ${
-                        activeTab === 'text' ? 'pt-3 pb-1' : 'pt-4 pb-2'
+                        activeTab === 'text' ? 'pt-2 pb-1' : 'pt-4 pb-2'
                       }`}
                     >
                       {activeTab === 'text' && (
-                        <div className="mb-3">
+                        <div className="mb-2.5">
                           <ApexAssistantOrb size="lg" animated />
                         </div>
                       )}
@@ -1115,10 +1297,10 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
                               ? 'Voice Chat'
                               : 'المحادثة الصوتية'
                             : language === 'en'
-                              ? 'Hi! How can we help?'
-                              : 'أهلاً بك! كيف نساعدك؟'}
+                              ? 'Hi! I’m Noor from Apex.'
+                              : 'أهلاً بك! أنا نور من أبيكس.'}
                       </h3>
-                      <p className="text-[12.5px] text-[#5A606A] dark:text-white/70 leading-relaxed max-w-[270px]">
+                      <p className="text-[12.5px] text-[#5A606A] dark:text-white/70 leading-relaxed max-w-[290px]">
                         {activeTab === 'translate'
                           ? language === 'en'
                             ? 'Pick a language above and tap Translate to speak.'
@@ -1128,23 +1310,68 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
                               ? 'Tap above to talk with our Apex voice assistant.'
                               : 'اضغط أعلاه للتحدث مباشرة مع مساعد أبيكس.'
                             : language === 'en'
-                              ? 'Ask anything about Apex services in Oman or pick a topic below.'
-                              : 'اسألنا عن أي خدمة تقدمها أبيكس في عُمان أو اختر موضوعاً.'}
+                              ? 'Chat naturally like texting a coordinator—ask Q&As or book a customer deal right here.'
+                              : 'تحدث معنا بطبيعية—اسأل عن خدماتنا أو احجز عرضاً مباشرة هنا.'}
                       </p>
                     </div>
 
-                    {activeTab === 'text' && (
-                      <div className="space-y-2 pt-1">
-                        {STARTER_PROMPTS[language].map((prompt) => (
-                          <button
-                            key={prompt}
-                            type="button"
-                            onClick={() => sendMessage(prompt)}
-                            className="w-full text-start px-3.5 py-2.5 text-[13px] font-medium text-[#17191D] dark:text-white bg-white dark:bg-[#1D2026] hover:bg-[#FFF5F5] dark:hover:bg-[#262930] border border-black/[0.09] dark:border-white/[0.15] hover:border-[#E51E26]/60 rounded-2xl transition-colors cursor-pointer"
-                          >
-                            {prompt}
-                          </button>
-                        ))}
+                    {activeTab === 'text' && !showBookingSheet && (
+                      <div className="space-y-2 pt-0.5">
+                        {/* Primary Deal Booking Trigger */}
+                        <button
+                          type="button"
+                          onClick={() => openQuickBookDeal()}
+                          data-testid="assistant-book-deal-btn"
+                          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-[13px] font-semibold bg-[#E51E26] hover:bg-[#c8181f] text-white rounded-2xl shadow-sm transition-colors cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <CalendarCheck className="w-4 h-4 shrink-0" />
+                            <span>
+                              {language === 'en'
+                                ? 'Book a Customer Deal / Quote'
+                                : 'احجز خدمة أو عرض عملاء الآن'}
+                            </span>
+                          </span>
+                          <ArrowIcon className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+
+                        {/* Curated Customer Q&As */}
+                        <div className="pt-1 space-y-1.5">
+                          <div className="flex items-center justify-between px-1">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#5A606A] dark:text-white/60">
+                              <HelpCircle className="w-3 h-3 text-[#E51E26]" />
+                              <span>{language === 'en' ? 'Quick Q&A' : 'أسئلة وأجوبة'}</span>
+                            </span>
+                            {ASSISTANT_FAQ_ITEMS.length > 3 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllFaqs((v) => !v)}
+                                className="text-[11px] font-semibold text-[#E51E26] hover:underline cursor-pointer"
+                              >
+                                {showAllFaqs
+                                  ? language === 'en'
+                                    ? 'Show fewer'
+                                    : 'عرض أقل'
+                                  : language === 'en'
+                                    ? `See all ${ASSISTANT_FAQ_ITEMS.length}`
+                                    : `عرض الكل (${ASSISTANT_FAQ_ITEMS.length})`}
+                              </button>
+                            )}
+                          </div>
+
+                          {(showAllFaqs ? ASSISTANT_FAQ_ITEMS : ASSISTANT_FAQ_ITEMS.slice(0, 3)).map(
+                            (faq) => (
+                              <button
+                                key={faq.id}
+                                type="button"
+                                onClick={() => handleFaqSelect(faq)}
+                                className="w-full text-start px-3.5 py-2.5 text-[12.5px] font-medium text-[#17191D] dark:text-white bg-white dark:bg-[#1D2026] hover:bg-[#FFF5F5] dark:hover:bg-[#262930] border border-black/[0.09] dark:border-white/[0.15] hover:border-[#E51E26]/60 rounded-2xl transition-colors cursor-pointer"
+                              >
+                                {faq.question[language]}
+                              </button>
+                            ),
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1155,10 +1382,99 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
                       msg={msg}
                       language={language}
                       streamingText={streamingText}
+                      onBookDeal={openQuickBookDeal}
                       onSelectRecommendation={handleSelectRecommendation}
-                      onSendFollowUp={sendMessage}
+                      onSendFollowUp={handleFollowUpAction}
                     />
                   ))
+                )}
+
+                {showBookingSheet && activeTab === 'text' && (
+                  <form
+                    onSubmit={handleBookingSubmit}
+                    data-testid="assistant-booking-form"
+                    className="p-3.5 rounded-2xl bg-white dark:bg-[#1D2026] border border-[#E51E26]/40 shadow-sm space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#17191D] dark:text-white">
+                        <CalendarCheck className="w-3.5 h-3.5 text-[#E51E26]" />
+                        <span>
+                          {language === 'en' ? 'Quick Deal Booking' : 'حجز سريع للعملاء'}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowBookingSheet(false)}
+                        aria-label={language === 'en' ? 'Close booking form' : 'إغلاق نموذج الحجز'}
+                        className="p-1 text-[#5A606A] dark:text-white/60 hover:text-[#E51E26] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={bookName}
+                        onChange={(e) => setBookName(e.target.value)}
+                        placeholder={language === 'en' ? 'Your name *' : 'الاسم *'}
+                        className="px-2.5 py-2 text-xs rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.09] dark:border-white/15 text-[#17191D] dark:text-white focus:outline-none focus:border-[#E51E26]"
+                      />
+                      <input
+                        type="tel"
+                        required
+                        value={bookPhone}
+                        onChange={(e) => setBookPhone(e.target.value)}
+                        placeholder={language === 'en' ? 'Phone / WhatsApp *' : 'الهاتف / واتساب *'}
+                        className="px-2.5 py-2 text-xs rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.09] dark:border-white/15 text-[#17191D] dark:text-white focus:outline-none focus:border-[#E51E26]"
+                      />
+                    </div>
+
+                    <select
+                      aria-label={language === 'en' ? 'Service' : 'الخدمة'}
+                      value={bookService}
+                      onChange={(e) => setBookService(e.target.value)}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.09] dark:border-white/15 text-[#17191D] dark:text-white focus:outline-none focus:border-[#E51E26]"
+                    >
+                      {ALLOWED_SERVICE_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      required
+                      value={bookDetails}
+                      onChange={(e) => setBookDetails(e.target.value)}
+                      placeholder={
+                        language === 'en'
+                          ? 'What do you need & preferred day? *'
+                          : 'تفاصيل العرض والوقت المناسب *'
+                      }
+                      className="w-full px-2.5 py-2 text-xs rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.09] dark:border-white/15 text-[#17191D] dark:text-white focus:outline-none focus:border-[#E51E26]"
+                    />
+
+                    {bookingFormError && (
+                      <p className="text-[11px] text-[#E51E26]">{bookingFormError}</p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={bookingSubmitting}
+                      className="w-full py-2 rounded-xl bg-[#E51E26] hover:bg-[#c8181f] disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      {bookingSubmitting
+                        ? language === 'en'
+                          ? 'Confirming...'
+                          : 'جاري التأكيد...'
+                        : language === 'en'
+                          ? 'Confirm Deal Booking'
+                          : 'تأكيد الحجز الآن'}
+                    </button>
+                  </form>
                 )}
 
                 {errorMsg && (
@@ -1177,13 +1493,24 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
                   onSubmit={handleSubmit}
                   className="p-3 bg-white dark:bg-[#17191D] border-t border-black/[0.08] dark:border-white/[0.1] flex items-center gap-2 shrink-0"
                 >
+                  <button
+                    type="button"
+                    onClick={() => openQuickBookDeal()}
+                    aria-label={language === 'en' ? 'Book a deal' : 'حجز عرض'}
+                    title={language === 'en' ? 'Book a deal' : 'حجز عرض'}
+                    className="w-10 h-10 rounded-2xl border border-black/[0.09] dark:border-white/15 bg-[#F5F5F6] dark:bg-[#22252C] hover:bg-[#FFF5F5] dark:hover:bg-[#E51E26]/20 hover:border-[#E51E26]/55 text-[#E51E26] flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
+                  >
+                    <CalendarCheck className="w-4 h-4" />
+                  </button>
                   <input
                     ref={inputRef}
                     type="text"
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     placeholder={
-                      language === 'en' ? 'Ask a question...' : 'اكتب رسالتك...'
+                      language === 'en'
+                        ? 'Chat naturally or ask a question...'
+                        : 'تحدث معنا بطبيعية أو اسألنا...'
                     }
                     aria-label={language === 'en' ? 'Message Apex Assistant' : 'رسالة لمساعد أبيكس'}
                     className="flex-1 px-3.5 py-2.5 text-[13px] rounded-2xl border border-[#D4D6D9] dark:border-white/15 bg-[#F5F5F6] dark:bg-[#22252C] focus:bg-white dark:focus:bg-[#282B33] text-[#17191D] dark:text-white placeholder:text-[#8E929B] dark:placeholder:text-white/45 focus:outline-none focus:ring-2 focus:ring-[#E51E26]"

@@ -102,6 +102,88 @@ export function validateInquiryInput(
   };
 }
 
+export interface QuickBookingInput {
+  fullName: string;
+  phone: string;
+  email?: string;
+  companyName?: string;
+  serviceCategory: string;
+  preferredContactMethod?: string;
+  dealSummary: string;
+  preferredSchedule?: string;
+}
+
+export interface QuickBookingValidationResult {
+  valid: boolean;
+  errors: Record<string, string>;
+  normalized: {
+    fullName: string;
+    phone: string;
+    email: string;
+    companyName: string;
+    serviceCategory: string;
+    preferredContactMethod: 'Email' | 'Phone' | 'WhatsApp';
+    projectDetails: string;
+  };
+}
+
+export function validateQuickBookingInput(
+  input: QuickBookingInput,
+): QuickBookingValidationResult {
+  const errors: Record<string, string> = {};
+
+  const fullName = (input.fullName || '').trim();
+  const phone = (input.phone || '').trim();
+  const email = (input.email || '').trim();
+  const companyName = (input.companyName || '').trim();
+  const rawCategory = (input.serviceCategory || '').trim();
+  const serviceCategory = ALLOWED_SERVICE_CATEGORIES.includes(
+    rawCategory as (typeof ALLOWED_SERVICE_CATEGORIES)[number],
+  )
+    ? rawCategory
+    : 'Other';
+  const rawMethod = (input.preferredContactMethod || '').trim();
+  const preferredContactMethod: 'Email' | 'Phone' | 'WhatsApp' =
+    ALLOWED_CONTACT_METHODS.includes(rawMethod as (typeof ALLOWED_CONTACT_METHODS)[number])
+      ? (rawMethod as 'Email' | 'Phone' | 'WhatsApp')
+      : 'WhatsApp';
+  const dealSummary = (input.dealSummary || '').trim();
+  const preferredSchedule = (input.preferredSchedule || '').trim();
+
+  if (fullName.length < 2 || fullName.length > 120) {
+    errors.fullName = 'Please share your name (at least 2 characters).';
+  }
+  if (!PHONE_REGEX.test(phone)) {
+    errors.phone = 'Please enter a valid phone or WhatsApp number.';
+  }
+  if (email.length > 0 && (!EMAIL_REGEX.test(email) || email.length > 180)) {
+    errors.email = 'Please enter a valid email address or leave it blank.';
+  }
+  if (companyName.length > 120) {
+    errors.companyName = 'Company name must be 120 characters or fewer.';
+  }
+  if (dealSummary.length < 4 || dealSummary.length > 2500) {
+    errors.dealSummary = 'Please tell us briefly what service or deal you want to book.';
+  }
+
+  const scheduleLine = preferredSchedule ? ` | Preferred time: ${preferredSchedule}` : '';
+  const projectDetails = `[Booked via Apex Assistant] ${dealSummary}${scheduleLine}`;
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+    normalized: {
+      fullName,
+      phone,
+      email: email || 'Booked via Assistant',
+      companyName,
+      serviceCategory,
+      preferredContactMethod,
+      projectDetails,
+    },
+  };
+}
+
 /**
  * Validates and sanitizes dynamic URLs before rendering in href or src attributes.
  * Blocks javascript:, vbscript:, and untrusted data: URIs.

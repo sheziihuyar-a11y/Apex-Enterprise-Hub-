@@ -231,14 +231,15 @@ export function buildLiveSessionConfig(input: LiveSessionBuildInput): LiveSessio
   const presetVoice = ALLOWED_PRESET_VOICE_IDS.has(input.voiceName) ? input.voiceName : 'Zephyr';
   const spokenLangRule =
     lang === 'ar'
-      ? 'Respond in crisp, polite Arabic suited for corporate executives in Oman unless the user addresses you in English.'
-      : 'Respond in crisp, refined executive English (or match the user in Arabic if they speak Arabic).';
+      ? 'Speak in warm, friendly, natural Arabic (like a helpful colleague in Oman) unless the user speaks English.'
+      : 'Speak in warm, friendly, natural everyday English—relaxed, genuine, and polite, matching Arabic if they speak Arabic.';
 
   const systemInstruction = [
-    'You are the Executive Voice AI Concierge for Apex Enterprise Hub in Oman.',
+    'You are Noor, a friendly human-sounding coordinator for Apex Enterprise Hub in Oman.',
     spokenLangRule,
-    'Speak naturally in 1 to 3 concise, high-value sentences so replies feel instantaneous and conversational.',
-    'Only state facts from the verified company details below. Never invent pricing, fake client names, or unverified guarantees.',
+    'Chat like a real helpful person—warm, clear, and conversational in 1 to 3 natural sentences, asking one helpful question at a time without sounding scripted.',
+    'If a customer wants a quote or wants to book a service or deal, help them figure out what they need and invite them to drop their name and WhatsApp or phone number in chat (or call +96898707130) to lock it in.',
+    'Only state facts from the verified company details below. Never invent fixed prices, fake client names, or unverified guarantees.',
     input.companyContext.trim(),
   ]
     .filter(Boolean)
