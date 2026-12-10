@@ -1,4 +1,9 @@
-import type { InquiryRecord, SiteContent, ShowcaseCategory } from '../types/cms';
+import type {
+  InquiryRecord,
+  JobApplicationRecord,
+  SiteContent,
+  ShowcaseCategory,
+} from '../types/cms';
 
 export const ALLOWED_SERVICE_CATEGORIES = [
   'Manpower & Warehousing',
@@ -375,4 +380,264 @@ export function parseAiAssistantPayload(rawText: string | undefined): ParsedAiAs
     };
   }
 }
+
+export const MAX_CV_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export const ALLOWED_CV_EXTENSIONS = ['.pdf', '.doc', '.docx'] as const;
+
+export const ALLOWED_CV_MIMES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/octet-stream',
+] as const;
+
+export const ALLOWED_OMAN_PRESENCE = ['In Oman', 'Outside Oman'] as const;
+
+export interface JobApplicationFormInput {
+  fullName: string;
+  nationality: string;
+  omanPresence: string;
+  email: string;
+  phone: string;
+  location: string;
+  visaStatus: string;
+  position: string;
+  experienceYears: string;
+  portfolioUrl?: string;
+  coverNote: string;
+  cvOriginalName: string;
+  cvSizeBytes?: number;
+  website_url?: string;
+  formRenderedAt?: number;
+}
+
+export function sanitizeCvFileName(rawName: string): string {
+  const base = (rawName || 'resume.pdf').replace(/\\/g, '/').split('/').pop() || 'resume.pdf';
+  const cleaned = base
+    .replace(/[^a-zA-Z0-9._\-\s()]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140);
+  return cleaned || 'resume.pdf';
+}
+
+export function getCvExtension(fileName: string): '.pdf' | '.doc' | '.docx' | '' {
+  const lower = (fileName || '').trim().toLowerCase();
+  if (lower.endsWith('.pdf')) return '.pdf';
+  if (lower.endsWith('.docx')) return '.docx';
+  if (lower.endsWith('.doc')) return '.doc';
+  return '';
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function validateJobApplicationInput(
+  input: JobApplicationFormInput,
+  nowMs: number = Date.now(),
+): ValidationResult {
+  const errors: Record<string, string> = {};
+
+  if (input.website_url && input.website_url.trim().length > 0) {
+    return { valid: false, errors: { form: 'Submission rejected.' }, isSpam: true };
+  }
+
+  if (
+    typeof input.formRenderedAt === 'number' &&
+    Number.isFinite(input.formRenderedAt) &&
+    nowMs - input.formRenderedAt < 800
+  ) {
+    return {
+      valid: false,
+      errors: { form: 'Please review your application details before submitting.' },
+      isSpam: true,
+    };
+  }
+
+  const fullName = (input.fullName || '').trim();
+  const nationality = (input.nationality || '').trim();
+  const omanPresence = (input.omanPresence || '').trim();
+  const email = (input.email || '').trim();
+  const phone = (input.phone || '').trim();
+  const location = (input.location || '').trim();
+  const visaStatus = (input.visaStatus || '').trim();
+  const position = (input.position || '').trim();
+  const experienceYears = (input.experienceYears || '').trim();
+  const portfolioUrl = (input.portfolioUrl || '').trim();
+  const coverNote = (input.coverNote || '').trim();
+  const cvOriginalName = (input.cvOriginalName || '').trim();
+
+  if (fullName.length < 2 || fullName.length > 120) {
+    errors.fullName = 'Please enter your full name (2–120 characters).';
+  }
+
+  if (nationality.length < 2 || nationality.length > 80) {
+    errors.nationality = 'Please select or enter your nationality.';
+  }
+
+  if (!ALLOWED_OMAN_PRESENCE.includes(omanPresence as (typeof ALLOWED_OMAN_PRESENCE)[number])) {
+    errors.omanPresence = 'Please select whether you are currently In Oman or Outside Oman.';
+  }
+
+  if (!EMAIL_REGEX.test(email) || email.length > 180) {
+    errors.email = 'Please enter a valid email address.';
+  }
+
+  if (!PHONE_REGEX.test(phone)) {
+    errors.phone = 'Please enter a valid phone or WhatsApp number.';
+  }
+
+  if (location.length < 2 || location.length > 120) {
+    errors.location =
+      omanPresence === 'Outside Oman'
+        ? 'Please enter your current country and city.'
+        : 'Please select your current city in Oman.';
+  }
+
+  if (visaStatus.length < 2 || visaStatus.length > 120) {
+    errors.visaStatus = 'Please select your work authorization or visa status.';
+  }
+
+  if (position.length < 2 || position.length > 160) {
+    errors.position = 'Please select or specify the position you are applying for.';
+  }
+
+  if (experienceYears.length < 1 || experienceYears.length > 80) {
+    errors.experienceYears = 'Please select your years of experience.';
+  }
+
+  if (portfolioUrl.length > 0) {
+    if (portfolioUrl.length > 300 || !sanitizeSafeUrl(portfolioUrl) || !/^https?:\/\//i.test(portfolioUrl)) {
+      errors.portfolioUrl = 'Portfolio or LinkedIn link must start with http:// or https://.';
+    }
+  }
+
+  if (coverNote.length < 15 || coverNote.length > 3000) {
+    errors.coverNote = 'Please summarize your experience and key skills (at least 15 characters).';
+  }
+
+  const ext = getCvExtension(cvOriginalName);
+  if (!ext) {
+    errors.cv = 'Please upload your CV as a PDF, DOC, or DOCX file.';
+  }
+
+  if (typeof input.cvSizeBytes === 'number') {
+    if (input.cvSizeBytes <= 0 || input.cvSizeBytes > MAX_CV_FILE_BYTES) {
+      errors.cv = 'CV file size must be between 1 byte and 5 MB.';
+    }
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export interface ParsedCvPayload {
+  valid: boolean;
+  error?: string;
+  extension?: 'pdf' | 'doc' | 'docx';
+  mimeType?: string;
+  bytes?: Uint8Array;
+}
+
+function hasMagicBytes(bytes: Uint8Array, expected: number[]): boolean {
+  if (bytes.length < expected.length) return false;
+  for (let i = 0; i < expected.length; i += 1) {
+    if (bytes[i] !== expected[i]) return false;
+  }
+  return true;
+}
+
+export function validateCvUploadPayload(
+  cvOriginalName: string,
+  cvDataUrl: string,
+): ParsedCvPayload {
+  const ext = getCvExtension(cvOriginalName);
+  if (!ext) {
+    return { valid: false, error: 'Only PDF, DOC, or DOCX CV files are accepted.' };
+  }
+
+  const trimmed = (cvDataUrl || '').trim();
+  const match = /^data:([a-zA-Z0-9.+\-/]+);base64,([A-Za-z0-9+/=]+)$/.exec(trimmed);
+  if (!match) {
+    return { valid: false, error: 'Invalid CV file encoding. Please upload your file again.' };
+  }
+
+  const declaredMime = match[1].toLowerCase();
+  if (!ALLOWED_CV_MIMES.includes(declaredMime as (typeof ALLOWED_CV_MIMES)[number])) {
+    return { valid: false, error: 'Unsupported CV file format. Please upload PDF, DOC, or DOCX.' };
+  }
+
+  let bytes: Uint8Array;
+  try {
+    const binaryStr = atob(match[2]);
+    bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i += 1) {
+      bytes[i] = binaryStr.charCodeAt(i);
+    }
+  } catch {
+    return { valid: false, error: 'Could not decode CV file data.' };
+  }
+
+  if (bytes.length === 0 || bytes.length > MAX_CV_FILE_BYTES) {
+    return { valid: false, error: 'CV file size must be between 1 byte and 5 MB.' };
+  }
+
+  // Verify magic bytes match claimed extension
+  if (ext === '.pdf') {
+    // %PDF-
+    if (!hasMagicBytes(bytes, [0x25, 0x50, 0x44, 0x46, 0x2d])) {
+      return { valid: false, error: 'Uploaded PDF file signature is invalid.' };
+    }
+    return { valid: true, extension: 'pdf', mimeType: 'application/pdf', bytes };
+  }
+
+  if (ext === '.docx') {
+    // ZIP container signature PK\x03\x04
+    if (!hasMagicBytes(bytes, [0x50, 0x4b, 0x03, 0x04])) {
+      return { valid: false, error: 'Uploaded DOCX file signature is invalid.' };
+    }
+    return {
+      valid: true,
+      extension: 'docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      bytes,
+    };
+  }
+
+  // .doc OLE2 compound document signature D0 CF 11 E0 A1 B1 1A E1
+  if (!hasMagicBytes(bytes, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
+    return { valid: false, error: 'Uploaded DOC file signature is invalid.' };
+  }
+  return { valid: true, extension: 'doc', mimeType: 'application/msword', bytes };
+}
+
+export function filterJobApplications(
+  applications: JobApplicationRecord[],
+  statusFilter: 'all' | JobApplicationRecord['status'],
+  query: string,
+): JobApplicationRecord[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  return applications.filter((app) => {
+    if (statusFilter !== 'all' && app.status !== statusFilter) return false;
+    if (!normalizedQuery) return true;
+    return (
+      app.fullName.toLowerCase().includes(normalizedQuery) ||
+      (app.nationality || '').toLowerCase().includes(normalizedQuery) ||
+      (app.omanPresence || '').toLowerCase().includes(normalizedQuery) ||
+      app.email.toLowerCase().includes(normalizedQuery) ||
+      app.position.toLowerCase().includes(normalizedQuery) ||
+      app.location.toLowerCase().includes(normalizedQuery) ||
+      app.coverNote.toLowerCase().includes(normalizedQuery) ||
+      app.cvOriginalName.toLowerCase().includes(normalizedQuery)
+    );
+  });
+}
+
 

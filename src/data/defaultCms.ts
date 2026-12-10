@@ -933,16 +933,16 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       url: 'https://wa.me/96898707130',
     },
     {
-      id: 'instagram',
-      platform: 'Instagram',
-      label: 'Instagram (Editable)',
-      url: 'https://instagram.com',
-    },
-    {
       id: 'linkedin',
       platform: 'LinkedIn',
-      label: 'LinkedIn (Editable)',
-      url: 'https://linkedin.com',
+      label: 'LinkedIn',
+      url: 'https://www.linkedin.com/in/apex-enterprise-hub-71581b455',
+    },
+    {
+      id: 'mail',
+      platform: 'Mail',
+      label: 'apexenterprisehub@gmail.com',
+      url: 'mailto:apexenterprisehub@gmail.com',
     },
   ],
 };

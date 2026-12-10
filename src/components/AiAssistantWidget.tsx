@@ -22,6 +22,9 @@ import type { ResolvedTheme } from '../lib/theme';
 import { ApexAssistantOrb } from './ApexAssistantOrb';
 import type { VoiceCoreState } from './VoiceCore3DCanvas';
 import { ALLOWED_SERVICE_CATEGORIES } from '../lib/validation';
+import { apiUrl, parseJsonSafe, wsApiUrl } from '../lib/apiBase';
+import { submitToAppsScript } from '../lib/appsScriptClient';
+import { saveLocalInquiry } from '../lib/localFallbackStore';
 import {
   ASSISTANT_FAQ_ITEMS,
   getContextualFollowUps,
@@ -502,14 +505,13 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
         outputAudioCtxRef.current = outputCtx;
         nextStartTimeRef.current = outputCtx.currentTime;
 
-        const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const qs = new URLSearchParams({
           mode: modeToUse,
           lang: language,
           targetLang,
           voice: modeToUse === 'translate' && voiceName === 'Zephyr' ? 'mirror' : voiceName,
         });
-        const ws = new WebSocket(`${wsProto}//${window.location.host}/api/live-voice?${qs.toString()}`);
+        const ws = new WebSocket(wsApiUrl(`/api/live-voice?${qs.toString()}`));
         wsRef.current = ws;
 
         const source = inputCtx.createMediaStreamSource(micStream);
@@ -679,7 +681,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       };
 
       try {
-        const res = await fetch('/api/ai-assistant/stream', {
+        const res = await fetch(apiUrl('/api/ai-assistant/stream'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -689,8 +691,9 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
           }),
         });
 
-        if (!res.ok) {
-          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || contentType.includes('text/html')) {
+          const errBody = (await parseJsonSafe<{ error?: string }>(res)) || {};
           setMessages((prev) => prev.filter((m) => m.id !== modelMsgId));
           setErrorMsg(
             errBody.error ||
@@ -882,8 +885,46 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       setBookingFormError('');
       setBookingSubmitting(true);
 
+      const saveStaticBooking = async (): Promise<BookedDealSummary | null> => {
+        if (bookName.trim().length < 2 || bookPhone.trim().length < 6) {
+          setBookingFormError(
+            language === 'ar'
+              ? 'يرجى التحقق من البيانات المدخلة.'
+              : 'Please check your name, phone, and details.',
+          );
+          return null;
+        }
+        const saved = saveLocalInquiry({
+          fullName: bookName.trim(),
+          email: 'Booked via Assistant',
+          phone: bookPhone.trim(),
+          serviceCategory: bookService,
+          preferredContactMethod: 'WhatsApp',
+          projectDetails: `[Booked via Apex Assistant] ${bookDetails.trim() || 'Service request'}`,
+        });
+        await submitToAppsScript({
+          action: 'inquiry',
+          id: saved.id,
+          submittedAt: saved.createdAt,
+          source: 'ai_quick_book',
+          fullName: saved.fullName,
+          email: saved.email,
+          phone: saved.phone,
+          serviceCategory: saved.serviceCategory,
+          preferredContactMethod: saved.preferredContactMethod,
+          projectDetails: saved.projectDetails,
+        });
+        return {
+          id: saved.id,
+          fullName: saved.fullName,
+          phone: saved.phone,
+          serviceCategory: saved.serviceCategory,
+          dealSummary: bookDetails.trim(),
+        };
+      };
+
       try {
-        const res = await fetch('/api/bookings', {
+        const res = await fetch(apiUrl('/api/bookings'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -894,31 +935,38 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
             dealSummary: bookDetails,
           }),
         });
-        const data = (await res.json().catch(() => ({}))) as {
+        const parsed = await parseJsonSafe<{
           id?: string;
           fullName?: string;
           phone?: string;
           serviceCategory?: string;
           dealSummary?: string;
           error?: string;
-        };
-        if (!res.ok || !data.id) {
-          setBookingFormError(
-            data.error ||
-              (language === 'ar'
-                ? 'يرجى التحقق من البيانات المدخلة.'
-                : 'Please check your name, phone, and details.'),
-          );
-          return;
-        }
+        }>(res);
 
-        const booked: BookedDealSummary = {
-          id: data.id,
-          fullName: data.fullName || bookName.trim(),
-          phone: data.phone || bookPhone.trim(),
-          serviceCategory: data.serviceCategory || bookService,
-          dealSummary: data.dealSummary || bookDetails.trim(),
-        };
+        let booked: BookedDealSummary | null = null;
+        if (!parsed) {
+          booked = await saveStaticBooking();
+          if (!booked) return;
+        } else {
+          const data = parsed;
+          if (!res.ok || !data.id) {
+            setBookingFormError(
+              data.error ||
+                (language === 'ar'
+                  ? 'يرجى التحقق من البيانات المدخلة.'
+                  : 'Please check your name, phone, and details.'),
+            );
+            return;
+          }
+          booked = {
+            id: data.id,
+            fullName: data.fullName || bookName.trim(),
+            phone: data.phone || bookPhone.trim(),
+            serviceCategory: data.serviceCategory || bookService,
+            dealSummary: data.dealSummary || bookDetails.trim(),
+          };
+        }
 
         setMessages((prev) => [
           ...prev,
@@ -946,11 +994,33 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
         setBookDetails('');
         setShowBookingSheet(false);
       } catch {
-        setBookingFormError(
-          language === 'ar'
-            ? 'تعذر حفظ الحجز الآن. يرجى المحاولة مرة أخرى.'
-            : 'Unable to save booking right now. Please try again.',
-        );
+        const booked = await saveStaticBooking();
+        if (booked) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `bk-u-${Date.now()}`,
+              role: 'user',
+              text:
+                language === 'ar'
+                  ? `حجز عرض: ${booked.serviceCategory} — ${booked.dealSummary || ''}`
+                  : `Book deal: ${booked.serviceCategory} — ${booked.dealSummary || ''}`,
+            },
+            {
+              id: `bk-m-${Date.now() + 1}`,
+              role: 'model',
+              text:
+                language === 'ar'
+                  ? `يسعدنا خدمتك يا ${booked.fullName}! تم حفظ طلبك محلياً في هذا المتصفح.`
+                  : `Got it, ${booked.fullName}! Saved in this browser—our team can also receive it via WhatsApp or Gmail.`,
+              bookingConfirmed: booked,
+            },
+          ]);
+          setBookName('');
+          setBookPhone('');
+          setBookDetails('');
+          setShowBookingSheet(false);
+        }
       } finally {
         setBookingSubmitting(false);
       }

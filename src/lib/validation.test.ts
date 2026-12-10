@@ -9,13 +9,18 @@ import {
   validateAiChatInput,
   parseAiAssistantPayload,
   validateQuickBookingInput,
+  validateJobApplicationInput,
+  validateCvUploadPayload,
+  sanitizeCvFileName,
+  formatFileSize,
+  filterJobApplications,
 } from './validation';
 import {
   ASSISTANT_FAQ_ITEMS,
   getContextualFollowUps,
   buildFaqContextText,
 } from './assistantFaq';
-import type { InquiryRecord, ShowcaseItem } from '../types/cms';
+import type { InquiryRecord, JobApplicationRecord, ShowcaseItem } from '../types/cms';
 
 test('validateAiChatInput validates message, caps history, and normalizes language', () => {
   const empty = validateAiChatInput({ message: '   ', language: 'ar' });
@@ -280,3 +285,164 @@ test('assistantFaq helpers provide bilingual Q&A items and contextual follow-ups
   assert.match(faqContext, /Q: What services & bundle deals do you offer\?/);
   assert.match(faqContext, /24\/7 across Oman/);
 });
+
+test('validateJobApplicationInput validates candidate fields, nationality, In/Outside Oman, portfolio URL, CV file, and bot checks', () => {
+  const now = 1_700_000_005_000;
+  const ok = validateJobApplicationInput(
+    {
+      fullName: 'Amina Al Hinai',
+      nationality: 'Omani',
+      omanPresence: 'In Oman',
+      email: 'amina@example.om',
+      phone: '+968 9123 4567',
+      location: 'Muscat',
+      visaStatus: 'Omani National',
+      position: 'Full-Stack Web & React Developer',
+      experienceYears: '2–4 Years (Mid-Level)',
+      portfolioUrl: 'https://amina.dev',
+      coverNote: 'Built bilingual React & Node.js enterprise dashboards across Muscat.',
+      cvOriginalName: 'Amina_CV.pdf',
+      cvSizeBytes: 245000,
+      website_url: '',
+      formRenderedAt: now - 4000,
+    },
+    now,
+  );
+  assert.equal(ok.valid, true);
+  assert.deepEqual(ok.errors, {});
+
+  const overseasOk = validateJobApplicationInput(
+    {
+      fullName: 'Bilal Ahmed',
+      nationality: 'Pakistani',
+      omanPresence: 'Outside Oman',
+      email: 'bilal@example.com',
+      phone: '+971 50 123 4567',
+      location: 'Dubai, UAE',
+      visaStatus: 'Requires Employment Visa Sponsorship',
+      position: 'HVAC & AC Maintenance Technician',
+      experienceYears: '5–8 Years (Senior)',
+      portfolioUrl: '',
+      coverNote: 'Commercial chiller and VRF commissioning specialist ready for Muscat mobilization.',
+      cvOriginalName: 'Bilal_HVAC.pdf',
+      cvSizeBytes: 180000,
+      website_url: '',
+      formRenderedAt: now - 4000,
+    },
+    now,
+  );
+  assert.equal(overseasOk.valid, true);
+  assert.deepEqual(overseasOk.errors, {});
+
+  const bad = validateJobApplicationInput(
+    {
+      fullName: 'A',
+      nationality: '',
+      omanPresence: 'SomewhereElse',
+      email: 'invalid',
+      phone: '99',
+      location: '',
+      visaStatus: '',
+      position: '',
+      experienceYears: '',
+      portfolioUrl: 'javascript:alert(1)',
+      coverNote: 'Too short',
+      cvOriginalName: 'script.exe',
+      cvSizeBytes: 6 * 1024 * 1024,
+      website_url: '',
+      formRenderedAt: now - 4000,
+    },
+    now,
+  );
+  assert.equal(bad.valid, false);
+  assert.ok(bad.errors.fullName);
+  assert.ok(bad.errors.nationality);
+  assert.ok(bad.errors.omanPresence);
+  assert.ok(bad.errors.email);
+  assert.ok(bad.errors.phone);
+  assert.ok(bad.errors.location);
+  assert.ok(bad.errors.visaStatus);
+  assert.ok(bad.errors.position);
+  assert.ok(bad.errors.experienceYears);
+  assert.ok(bad.errors.portfolioUrl);
+  assert.ok(bad.errors.coverNote);
+  assert.ok(bad.errors.cv);
+});
+
+test('validateCvUploadPayload verifies magic bytes, extension, and size limits', () => {
+  const pdfHeader = Buffer.from('%PDF-1.7\n1 0 obj\n', 'utf8').toString('base64');
+  const validPdf = validateCvUploadPayload('Candidate_Resume.pdf', `data:application/pdf;base64,${pdfHeader}`);
+  assert.equal(validPdf.valid, true);
+  assert.equal(validPdf.extension, 'pdf');
+  assert.equal(validPdf.mimeType, 'application/pdf');
+
+  const docxHeader = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]).toString('base64');
+  const validDocx = validateCvUploadPayload(
+    'Candidate_Resume.docx',
+    `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${docxHeader}`,
+  );
+  assert.equal(validDocx.valid, true);
+  assert.equal(validDocx.extension, 'docx');
+
+  // Spoofed extension / wrong magic bytes
+  const fakePdf = validateCvUploadPayload(
+    'Fake.pdf',
+    `data:application/pdf;base64,${Buffer.from('<html>not a pdf</html>', 'utf8').toString('base64')}`,
+  );
+  assert.equal(fakePdf.valid, false);
+  assert.match(fakePdf.error || '', /signature/i);
+
+  assert.equal(sanitizeCvFileName('..\\..\\evil/My CV (2026).pdf'), 'My CV (2026).pdf');
+  assert.equal(formatFileSize(1536), '1.5 KB');
+});
+
+test('filterJobApplications filters by status, nationality, In/Outside Oman, and search query', () => {
+  const apps: JobApplicationRecord[] = [
+    {
+      id: 'app-1',
+      fullName: 'Khalid Al Rashdi',
+      nationality: 'Omani',
+      omanPresence: 'In Oman',
+      email: 'khalid@example.om',
+      phone: '+96891111111',
+      location: 'Muscat',
+      visaStatus: 'Omani National',
+      position: 'HVAC & AC Maintenance Technician',
+      experienceYears: '5–8 Years (Senior)',
+      portfolioUrl: '',
+      coverNote: 'Central chiller diagnostics.',
+      cvOriginalName: 'Khalid_HVAC.pdf',
+      cvMimeType: 'application/pdf',
+      cvSizeBytes: 120000,
+      cvStoredFileName: 'uuid-1.pdf',
+      status: 'new',
+      createdAt: '2026-12-10T10:00:00.000Z',
+    },
+    {
+      id: 'app-2',
+      fullName: 'Rohan Nair',
+      nationality: 'Indian',
+      omanPresence: 'Outside Oman',
+      email: 'rohan@example.com',
+      phone: '+919820012345',
+      location: 'Kochi, India',
+      visaStatus: 'Requires Employment Visa Sponsorship',
+      position: 'Full-Stack Web & React Developer',
+      experienceYears: '2–4 Years (Mid-Level)',
+      portfolioUrl: 'https://rohan.dev',
+      coverNote: 'TypeScript & UI systems.',
+      cvOriginalName: 'Rohan_Dev_CV.docx',
+      cvMimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      cvSizeBytes: 85000,
+      cvStoredFileName: 'uuid-2.docx',
+      status: 'shortlisted',
+      createdAt: '2026-12-10T11:00:00.000Z',
+    },
+  ];
+  assert.equal(filterJobApplications(apps, 'all', '').length, 2);
+  assert.equal(filterJobApplications(apps, 'shortlisted', '').length, 1);
+  assert.equal(filterJobApplications(apps, 'all', 'chiller').length, 1);
+  assert.equal(filterJobApplications(apps, 'all', 'indian').length, 1);
+  assert.equal(filterJobApplications(apps, 'all', 'outside oman').length, 1);
+});
+

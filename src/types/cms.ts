@@ -193,3 +193,41 @@ export interface InquiryRecord {
   status: InquiryStatus;
   createdAt: string;
 }
+
+export type JobApplicationStatus = 'new' | 'reviewed' | 'shortlisted' | 'rejected';
+
+export interface JobApplicationRecord {
+  id: string;
+  fullName: string;
+  nationality: string;
+  omanPresence: 'In Oman' | 'Outside Oman';
+  email: string;
+  phone: string;
+  location: string;
+  visaStatus: string;
+  position: string;
+  experienceYears: string;
+  portfolioUrl: string;
+  coverNote: string;
+  cvOriginalName: string;
+  cvMimeType: string;
+  cvSizeBytes: number;
+  cvStoredFileName: string;
+  status: JobApplicationStatus;
+  createdAt: string;
+}
+
+export interface JobOpening {
+  id: string;
+  number: string;
+  division: ServiceCategory;
+  title: LocalizedText;
+  location: LocalizedText;
+  employmentType: LocalizedText;
+  summary: LocalizedText;
+  requirements: {
+    en: string[];
+    ar: string[];
+  };
+}
+

@@ -11,9 +11,12 @@ import { DEFAULT_SITE_CONTENT } from './src/data/defaultCms.ts';
 import {
   ALLOWED_SERVICE_CATEGORIES,
   parseAiAssistantPayload,
+  sanitizeCvFileName,
   sanitizeSafeUrl,
   validateAiChatInput,
+  validateCvUploadPayload,
   validateInquiryInput,
+  validateJobApplicationInput,
   validateQuickBookingInput,
 } from './src/lib/validation.ts';
 import {
@@ -24,7 +27,13 @@ import {
   buildLiveSessionConfig,
   inferRecommendedServiceFromText,
 } from './src/lib/voiceUtils.ts';
-import type { InquiryRecord, InquiryStatus, SiteContent } from './src/types/cms.ts';
+import type {
+  InquiryRecord,
+  InquiryStatus,
+  JobApplicationRecord,
+  JobApplicationStatus,
+  SiteContent,
+} from './src/types/cms.ts';
 
 // Shared Gemini client for standard text/chat endpoints
 const ai = new GoogleGenAI({
@@ -51,6 +60,7 @@ const PORT = Number(process.env.PORT || 3000);
 const ROOT_DIR = process.cwd();
 const DATA_DIR = path.resolve(ROOT_DIR, 'data');
 const UPLOADS_DIR = path.resolve(ROOT_DIR, 'uploads');
+const CV_UPLOADS_DIR = path.resolve(DATA_DIR, 'cv-uploads');
 const CMS_FILE = path.resolve(DATA_DIR, 'apex-cms.json');
 const AUTH_FILE = path.resolve(DATA_DIR, 'admin-auth.json');
 const SECRET_FILE = path.resolve(DATA_DIR, '.session-secret');
@@ -81,6 +91,7 @@ async function getSessionSecret(): Promise<string> {
 interface PersistedStore {
   content: SiteContent;
   inquiries: InquiryRecord[];
+  jobApplications: JobApplicationRecord[];
 }
 
 interface AdminAuthRecord {
@@ -114,6 +125,7 @@ function checkRateLimit(ip: string): boolean {
 async function ensureDirectories(): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.mkdir(UPLOADS_DIR, { recursive: true });
+  await fs.mkdir(CV_UPLOADS_DIR, { recursive: true });
 }
 
 async function readStore(): Promise<PersistedStore> {
@@ -152,11 +164,13 @@ async function readStore(): Promise<PersistedStore> {
     return {
       content,
       inquiries: Array.isArray(parsed.inquiries) ? parsed.inquiries : [],
+      jobApplications: Array.isArray(parsed.jobApplications) ? parsed.jobApplications : [],
     };
   } catch {
     const initial: PersistedStore = {
       content: DEFAULT_SITE_CONTENT,
       inquiries: [],
+      jobApplications: [],
     };
     await writeStore(initial);
     return initial;
@@ -289,7 +303,30 @@ async function startServer(): Promise<void> {
 
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '6mb' }));
+
+  const allowedCorsOrigins = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  if (allowedCorsOrigins.length > 0) {
+    app.use('/api', (req, res, next) => {
+      const origin = req.headers.origin;
+      if (origin && (allowedCorsOrigins.includes('*') || allowedCorsOrigins.includes(origin))) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      }
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+      next();
+    });
+  }
+
+  app.use(express.json({ limit: '10mb' }));
 
   // Serve uploaded files safely without MIME sniffing
   app.use(
@@ -381,6 +418,109 @@ async function startServer(): Promise<void> {
       });
     } catch {
       res.status(500).json({ error: 'Unable to save inquiry right now. Please try again.' });
+    }
+  });
+
+  // Public job seeker application submission with private CV upload
+  app.post('/api/job-applications', async (req, res) => {
+    const clientIp = req.ip || 'unknown';
+    if (!checkRateLimit(clientIp)) {
+      res.status(429).json({
+        error: 'Too many submissions. Please wait a few minutes before trying again.',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const cvOriginalName = sanitizeCvFileName(
+      typeof body.cvOriginalName === 'string' ? body.cvOriginalName : '',
+    );
+    const cvDataUrl = typeof body.cvDataUrl === 'string' ? body.cvDataUrl : '';
+
+    const cvCheck = validateCvUploadPayload(cvOriginalName, cvDataUrl);
+    if (!cvCheck.valid || !cvCheck.bytes || !cvCheck.extension || !cvCheck.mimeType) {
+      res.status(400).json({
+        error: cvCheck.error || 'Please upload a valid PDF, DOC, or DOCX CV up to 5 MB.',
+        errors: { cv: cvCheck.error || 'Please upload a valid PDF, DOC, or DOCX CV up to 5 MB.' },
+      });
+      return;
+    }
+
+    const input = {
+      fullName: typeof body.fullName === 'string' ? body.fullName : '',
+      nationality: typeof body.nationality === 'string' ? body.nationality : '',
+      omanPresence: typeof body.omanPresence === 'string' ? body.omanPresence : '',
+      email: typeof body.email === 'string' ? body.email : '',
+      phone: typeof body.phone === 'string' ? body.phone : '',
+      location: typeof body.location === 'string' ? body.location : '',
+      visaStatus: typeof body.visaStatus === 'string' ? body.visaStatus : '',
+      position: typeof body.position === 'string' ? body.position : '',
+      experienceYears: typeof body.experienceYears === 'string' ? body.experienceYears : '',
+      portfolioUrl: typeof body.portfolioUrl === 'string' ? body.portfolioUrl : '',
+      coverNote: typeof body.coverNote === 'string' ? body.coverNote : '',
+      cvOriginalName,
+      cvSizeBytes: cvCheck.bytes.length,
+      website_url: typeof body.website_url === 'string' ? body.website_url : '',
+      formRenderedAt: typeof body.formRenderedAt === 'number' ? body.formRenderedAt : undefined,
+    };
+
+    const validation = validateJobApplicationInput(input);
+    if (!validation.valid) {
+      res.status(400).json({
+        error: validation.errors.form || 'Please review the highlighted fields.',
+        errors: validation.errors,
+      });
+      return;
+    }
+
+    const storedFileName = `${crypto.randomUUID()}.${cvCheck.extension}`;
+    const targetPath = path.resolve(CV_UPLOADS_DIR, storedFileName);
+    if (!targetPath.startsWith(CV_UPLOADS_DIR + path.sep)) {
+      res.status(400).json({ error: 'Invalid CV storage destination.' });
+      return;
+    }
+
+    try {
+      await ensureDirectories();
+      await fs.writeFile(targetPath, Buffer.from(cvCheck.bytes));
+
+      const store = await readStore();
+      const newApplication: JobApplicationRecord = {
+        id: crypto.randomUUID(),
+        fullName: input.fullName.trim(),
+        nationality: input.nationality.trim(),
+        omanPresence: input.omanPresence.trim() as JobApplicationRecord['omanPresence'],
+        email: input.email.trim(),
+        phone: input.phone.trim(),
+        location: input.location.trim(),
+        visaStatus: input.visaStatus.trim(),
+        position: input.position.trim(),
+        experienceYears: input.experienceYears.trim(),
+        portfolioUrl: sanitizeSafeUrl(input.portfolioUrl),
+        coverNote: input.coverNote.trim(),
+        cvOriginalName,
+        cvMimeType: cvCheck.mimeType,
+        cvSizeBytes: cvCheck.bytes.length,
+        cvStoredFileName: storedFileName,
+        status: 'new',
+        createdAt: new Date().toISOString(),
+      };
+
+      store.jobApplications.unshift(newApplication);
+      await writeStore(store);
+
+      res.status(201).json({
+        id: newApplication.id,
+        createdAt: newApplication.createdAt,
+        message: 'Application submitted successfully. Our HR team will review your CV.',
+      });
+    } catch {
+      try {
+        await fs.unlink(targetPath);
+      } catch {
+        // Ignore cleanup errors
+      }
+      res.status(500).json({ error: 'Unable to submit application right now. Please try again.' });
     }
   });
 
@@ -1100,6 +1240,87 @@ async function startServer(): Promise<void> {
     store.inquiries = nextInquiries;
     await writeStore(store);
     res.json({ ok: true });
+  });
+
+  // Admin job applications management & authenticated CV downloads
+  app.get('/api/admin/job-applications', requireAdmin, async (_req, res) => {
+    const store = await readStore();
+    res.json(store.jobApplications);
+  });
+
+  app.patch('/api/admin/job-applications/:id', requireAdmin, async (req, res) => {
+    const id = req.params.id;
+    const status = req.body?.status as JobApplicationStatus;
+    const validStatuses: JobApplicationStatus[] = ['new', 'reviewed', 'shortlisted', 'rejected'];
+    if (!validStatuses.includes(status)) {
+      res.status(400).json({ error: 'Invalid application status.' });
+      return;
+    }
+
+    const store = await readStore();
+    const target = store.jobApplications.find((item) => item.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Job application not found.' });
+      return;
+    }
+    target.status = status;
+    await writeStore(store);
+    res.json(target);
+  });
+
+  app.delete('/api/admin/job-applications/:id', requireAdmin, async (req, res) => {
+    const id = req.params.id;
+    const store = await readStore();
+    const target = store.jobApplications.find((item) => item.id === id);
+    if (!target) {
+      res.status(404).json({ error: 'Job application not found.' });
+      return;
+    }
+    store.jobApplications = store.jobApplications.filter((item) => item.id !== id);
+    await writeStore(store);
+
+    if (target.cvStoredFileName) {
+      const safeFilePath = path.resolve(CV_UPLOADS_DIR, path.basename(target.cvStoredFileName));
+      if (safeFilePath.startsWith(CV_UPLOADS_DIR + path.sep)) {
+        try {
+          await fs.unlink(safeFilePath);
+        } catch {
+          // Ignore missing file on delete
+        }
+      }
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/admin/job-applications/:id/cv', requireAdmin, async (req, res) => {
+    const id = req.params.id;
+    const store = await readStore();
+    const target = store.jobApplications.find((item) => item.id === id);
+    if (!target || !target.cvStoredFileName) {
+      res.status(404).json({ error: 'CV file not found.' });
+      return;
+    }
+
+    const safePath = path.resolve(CV_UPLOADS_DIR, path.basename(target.cvStoredFileName));
+    if (!safePath.startsWith(CV_UPLOADS_DIR + path.sep)) {
+      res.status(400).json({ error: 'Invalid CV path.' });
+      return;
+    }
+
+    try {
+      const fileBuffer = await fs.readFile(safePath);
+      const downloadName = sanitizeCvFileName(target.cvOriginalName || 'candidate-cv.pdf').replace(
+        /"/g,
+        '',
+      );
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Type', target.cvMimeType || 'application/octet-stream');
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.send(fileBuffer);
+    } catch {
+      res.status(404).json({ error: 'CV file could not be read from storage.' });
+    }
   });
 
   // Admin secure image upload

@@ -8,6 +8,10 @@ import {
   buildWhatsAppUrl,
   validateInquiryInput,
 } from '../lib/validation';
+import { apiUrl, parseJsonSafe } from '../lib/apiBase';
+import { submitToAppsScript } from '../lib/appsScriptClient';
+import { saveLocalInquiry } from '../lib/localFallbackStore';
+import type { InquiryRecord } from '../types/cms';
 
 interface ContactSectionProps {
   language: Language;
@@ -181,6 +185,10 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitState, setSubmitState] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [serverMessage, setServerMessage] = useState('');
+  const [staticForwardLinks, setStaticForwardLinks] = useState<{
+    mailtoHref: string;
+    whatsappHref: string;
+  } | null>(null);
 
   useEffect(() => {
     if (preselectedService) {
@@ -217,19 +225,89 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
     }
 
     setFieldErrors({});
+    setStaticForwardLinks(null);
     setSubmitState('submitting');
 
+    const saveWithoutNode = async () => {
+      const saved = saveLocalInquiry({
+        fullName,
+        companyName,
+        email,
+        phone,
+        serviceCategory,
+        preferredContactMethod: preferredContactMethod as InquiryRecord['preferredContactMethod'],
+        projectDetails,
+      });
+
+      const scriptResult = await submitToAppsScript({
+        action: 'inquiry',
+        id: saved.id,
+        submittedAt: saved.createdAt,
+        source: 'contact_form',
+        fullName: saved.fullName,
+        companyName: saved.companyName,
+        email: saved.email,
+        phone: saved.phone,
+        serviceCategory: saved.serviceCategory,
+        preferredContactMethod: saved.preferredContactMethod,
+        projectDetails: saved.projectDetails,
+        recipientEmail: contactInfo.email,
+      });
+
+      const summaryLines = [
+        `Ref: ${saved.id}`,
+        `Name: ${saved.fullName}`,
+        ...(saved.companyName ? [`Company: ${saved.companyName}`] : []),
+        `Email: ${saved.email}`,
+        `Phone / WhatsApp: ${saved.phone}`,
+        `Service: ${saved.serviceCategory}`,
+        `Preferred Contact: ${saved.preferredContactMethod}`,
+        `Details: ${saved.projectDetails}`,
+      ].join('\n');
+
+      setStaticForwardLinks({
+        mailtoHref: `mailto:${encodeURIComponent(contactInfo.email)}?subject=${encodeURIComponent(`Apex Inquiry: ${saved.fullName} (${saved.serviceCategory})`)}&body=${encodeURIComponent(summaryLines)}`,
+        whatsappHref: buildWhatsAppUrl(contactInfo.phone, summaryLines),
+      });
+      setSubmitState('success');
+      if (scriptResult.configured && scriptResult.delivered) {
+        setServerMessage(
+          language === 'en'
+            ? 'Thank you! Your inquiry was sent directly to Apex Enterprise Hub (Google Sheet & Gmail) without any server delay.'
+            : 'شكراً لتواصلك معنا! تم إرسال طلبك مباشرة إلى أبيكس (Google Sheet وGmail) بنجاح.',
+        );
+      } else {
+        setServerMessage(
+          language === 'en'
+            ? 'Saved locally on this browser. You can also send it directly via Email/Gmail or WhatsApp, or export it from the Admin Portal.'
+            : 'تم حفظ طلبك محلياً في هذا المتصفح. يمكنك أيضاً إرساله مباشرة عبر البريد الإلكتروني (Gmail) أو واتساب، أو تصديره من لوحة التحكم.',
+        );
+      }
+      setFullName('');
+      setCompanyName('');
+      setEmail('');
+      setPhone('');
+      setProjectDetails('');
+      setHoneypot('');
+      renderedAtRef.current = Date.now();
+    };
+
     try {
-      const res = await fetch('/api/inquiries', {
+      const res = await fetch(apiUrl('/api/inquiries'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as {
+      const data = await parseJsonSafe<{
         error?: string;
         errors?: Record<string, string>;
         message?: string;
-      };
+      }>(res);
+
+      if (!data) {
+        await saveWithoutNode();
+        return;
+      }
 
       if (!res.ok) {
         setSubmitState('error');
@@ -257,12 +335,7 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
       setHoneypot('');
       renderedAtRef.current = Date.now();
     } catch {
-      setSubmitState('error');
-      setServerMessage(
-        language === 'en'
-          ? 'Network error while submitting your inquiry. Please try again.'
-          : 'حدث خطأ في الاتصال أثناء إرسال الطلب. يرجى المحاولة مرة أخرى.',
-      );
+      await saveWithoutNode();
     }
   };
 
@@ -483,10 +556,34 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
               {submitState === 'success' && serverMessage && (
                 <div
                   role="status"
-                  className="flex items-start gap-2.5 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 text-sm"
+                  className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 text-sm space-y-2.5"
                 >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-                  <span>{serverMessage}</span>
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
+                    <span>{serverMessage}</span>
+                  </div>
+                  {staticForwardLinks && (
+                    <div className="flex flex-wrap gap-2 ps-6">
+                      <a
+                        href={staticForwardLinks.mailtoHref}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-[#17191D] text-[#17191D] dark:text-white border border-emerald-300 dark:border-emerald-500/40 hover:border-[#E51E26]"
+                      >
+                        <Mail className="w-3.5 h-3.5 text-[#E51E26]" aria-hidden="true" />
+                        <span>{language === 'en' ? 'Send via Email / Gmail' : 'إرسال عبر البريد (Gmail)'}</span>
+                      </a>
+                      {staticForwardLinks.whatsappHref && (
+                        <a
+                          href={staticForwardLinks.whatsappHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#17191D] text-white hover:bg-[#E51E26]"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{language === 'en' ? 'Send via WhatsApp' : 'إرسال عبر واتساب'}</span>
+                        </a>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

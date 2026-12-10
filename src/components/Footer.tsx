@@ -22,6 +22,7 @@ const QUICK_LINKS = [
   { id: 'why-apex', en: 'Why Apex', ar: 'لماذا أبيكس' },
   { id: 'showcase', en: 'Showcase', ar: 'معرض الأعمال' },
   { id: 'contact', en: 'Contact', ar: 'تواصل معنا' },
+  { id: 'careers', en: 'Careers', ar: 'الوظائف' },
 ] as const;
 
 export const Footer: React.FC<FooterProps> = React.memo(({
@@ -62,12 +63,14 @@ export const Footer: React.FC<FooterProps> = React.memo(({
               {content.socialLinks.map((social) => {
                 const safeUrl = sanitizeSafeUrl(social.url);
                 if (!safeUrl) return null;
+                const isExternalHttp = safeUrl.startsWith('http://') || safeUrl.startsWith('https://');
                 return (
                   <a
                     key={social.id}
                     href={safeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    target={isExternalHttp ? '_blank' : undefined}
+                    rel={isExternalHttp ? 'noopener noreferrer' : undefined}
+                    aria-label={social.label || social.platform}
                     className="text-xs font-semibold text-[#17191D]/80 dark:text-white/80 hover:text-[#E51E26] transition-colors"
                   >
                     {social.platform}
@@ -163,6 +166,16 @@ export const Footer: React.FC<FooterProps> = React.memo(({
           </p>
 
           <div className="flex flex-wrap items-center gap-5">
+            <a
+              href="#careers"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigateSection('careers');
+              }}
+              className="hover:text-[#E51E26] dark:hover:text-[#E51E26] font-semibold transition-colors cursor-pointer"
+            >
+              {language === 'en' ? 'Careers' : 'الوظائف'}
+            </a>
             <button
               type="button"
               onClick={() => setLegalModal('privacy')}

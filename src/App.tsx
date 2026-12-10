@@ -8,6 +8,8 @@ import {
   resolveTheme,
   type ThemePreference,
 } from './lib/theme';
+import { apiUrl, parseJsonSafe } from './lib/apiBase';
+import { loadLocalSiteContent } from './lib/localFallbackStore';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { TrustStrip } from './components/TrustStrip';
@@ -26,6 +28,23 @@ import { AiAssistantWidget } from './components/AiAssistantWidget';
 const LazyAdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
 );
+
+const LazyCareersPage = lazy(() =>
+  import('./components/CareersPage').then((m) => ({ default: m.CareersPage })),
+);
+
+type AppView = 'home' | 'careers' | 'admin';
+
+function resolveViewFromLocation(): AppView {
+  if (typeof window === 'undefined') return 'home';
+  if (window.location.hash === '#admin' || window.location.search.includes('view=admin')) {
+    return 'admin';
+  }
+  if (window.location.hash === '#careers' || window.location.search.includes('view=careers')) {
+    return 'careers';
+  }
+  return 'home';
+}
 
 const TRACKED_SECTIONS = [
   'home',
@@ -60,10 +79,7 @@ export default function App() {
   const [preselectedInquiryService, setPreselectedInquiryService] = useState<string>('');
   const [isConciergeOpen, setIsConciergeOpen] = useState<boolean>(false);
   const [adminToken, setAdminToken] = useState<string>('');
-  const [isAdminView, setIsAdminView] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.location.hash === '#admin' || window.location.search.includes('view=admin');
-  });
+  const [activeView, setActiveView] = useState<AppView>(resolveViewFromLocation);
 
   // Live OS color-scheme listener for automatic dark/light detection
   useEffect(() => {
@@ -94,9 +110,7 @@ export default function App() {
 
   useEffect(() => {
     const syncHash = () => {
-      const wantsAdmin =
-        window.location.hash === '#admin' || window.location.search.includes('view=admin');
-      setIsAdminView(wantsAdmin);
+      setActiveView(resolveViewFromLocation());
     };
     window.addEventListener('hashchange', syncHash);
     return () => window.removeEventListener('hashchange', syncHash);
@@ -105,15 +119,21 @@ export default function App() {
   // Load persisted CMS content from backend
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/content')
-      .then((res) => (res.ok ? res.json() : null))
+    fetch(apiUrl('/api/content'))
+      .then((res) => (res.ok ? parseJsonSafe<SiteContent>(res) : null))
       .then((data: SiteContent | null) => {
         if (!cancelled && data && data.hero && Array.isArray(data.services)) {
           setContent(data);
+        } else if (!cancelled) {
+          const localContent = loadLocalSiteContent();
+          if (localContent) setContent(localContent);
         }
       })
       .catch(() => {
-        // Retain deterministic seed content if offline
+        if (!cancelled) {
+          const localContent = loadLocalSiteContent();
+          if (localContent) setContent(localContent);
+        }
       });
     return () => {
       cancelled = true;
@@ -133,7 +153,11 @@ export default function App() {
 
   // rAF-throttled active navigation scroll-spy with equality bailout
   useEffect(() => {
-    if (isAdminView) return;
+    if (activeView === 'admin') return;
+    if (activeView === 'careers') {
+      setActiveSection('careers');
+      return;
+    }
     let rafId = 0;
 
     const updateActiveSection = () => {
@@ -160,14 +184,51 @@ export default function App() {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', handleScroll);
     };
-  }, [isAdminView]);
+  }, [activeView]);
+
+  const handleOpenCareers = useCallback(() => {
+    setActiveView('careers');
+    setActiveSection('careers');
+    window.history.replaceState(null, '', '#careers');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleExitCareers = useCallback(() => {
+    setActiveView('home');
+    setActiveSection('home');
+    if (window.location.hash === '#careers') {
+      window.history.replaceState(null, '', '#home');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   const scrollToSection = useCallback((sectionId: string) => {
+    if (sectionId === 'careers') {
+      handleOpenCareers();
+      return;
+    }
+
+    if (activeView !== 'home') {
+      setActiveView('home');
+      window.history.replaceState(null, '', `#${sectionId}`);
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById(sectionId);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } else {
+            window.scrollTo({ top: 0 });
+          }
+        });
+      });
+      return;
+    }
+
     const el = document.getElementById(sectionId);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, []);
+  }, [activeView, handleOpenCareers]);
 
   const handleExploreServices = useCallback(() => {
     scrollToSection('services');
@@ -211,20 +272,20 @@ export default function App() {
   );
 
   const handleOpenAdmin = useCallback(() => {
-    setIsAdminView(true);
+    setActiveView('admin');
     window.history.replaceState(null, '', '#admin');
     window.scrollTo({ top: 0 });
   }, []);
 
   const handleExitAdmin = useCallback(() => {
-    setIsAdminView(false);
+    setActiveView('home');
     window.scrollTo({ top: 0 });
     if (window.location.hash === '#admin') {
       window.history.replaceState(null, '', '#home');
     }
   }, []);
 
-  if (isAdminView) {
+  if (activeView === 'admin') {
     return (
       <MotionConfig reducedMotion="user">
         <Suspense
@@ -262,52 +323,70 @@ export default function App() {
         />
 
         <main className="flex-1">
-          <HeroSection
-            language={language}
-            hero={content.hero}
-            onExploreServices={handleExploreServices}
-            onDiscussProject={handleNavigateContact}
-            onOpenConcierge={handleOpenConcierge}
-          />
+          {activeView === 'careers' ? (
+            <Suspense
+              fallback={
+                <div className="min-h-[60vh] flex items-center justify-center pt-28 text-sm font-medium text-[#5A606A] dark:text-[#D1D5DB]">
+                  {language === 'ar' ? 'جارٍ تحميل صفحة الوظائف...' : 'Loading Careers Page...'}
+                </div>
+              }
+            >
+              <LazyCareersPage
+                language={language}
+                contactInfo={content.contactInfo}
+                onBackHome={handleExitCareers}
+              />
+            </Suspense>
+          ) : (
+            <>
+              <HeroSection
+                language={language}
+                hero={content.hero}
+                onExploreServices={handleExploreServices}
+                onDiscussProject={handleNavigateContact}
+                onOpenConcierge={handleOpenConcierge}
+              />
 
-          <TrustStrip language={language} trustStrip={content.trustStrip} />
+              <TrustStrip language={language} trustStrip={content.trustStrip} />
 
-          <AboutSection language={language} about={content.about} />
+              <AboutSection language={language} about={content.about} />
 
-          <ServicesSection
-            language={language}
-            servicesSection={content.servicesSection}
-            services={content.services}
-            onReadMore={setSelectedServiceModal}
-            onInquireService={handleInquireService}
-            onOpenConcierge={handleOpenConcierge}
-          />
+              <ServicesSection
+                language={language}
+                servicesSection={content.servicesSection}
+                services={content.services}
+                onReadMore={setSelectedServiceModal}
+                onInquireService={handleInquireService}
+                onOpenConcierge={handleOpenConcierge}
+              />
 
-          <WhyApexSection language={language} whyApex={content.whyApex} />
+              <WhyApexSection language={language} whyApex={content.whyApex} />
 
-          <HowItWorksSection language={language} howItWorks={content.howItWorks} />
+              <HowItWorksSection language={language} howItWorks={content.howItWorks} />
 
-          <IndustriesSection
-            language={language}
-            industries={content.industries}
-            onInquireSector={handleInquireSector}
-          />
+              <IndustriesSection
+                language={language}
+                industries={content.industries}
+                onInquireSector={handleInquireSector}
+              />
 
-          <ShowcaseSection language={language} showcase={content.showcase} />
+              <ShowcaseSection language={language} showcase={content.showcase} />
 
-          <CtaSection
-            language={language}
-            cta={content.cta}
-            onPrimaryAction={handleNavigateContact}
-            onSecondaryAction={handleNavigateContact}
-          />
+              <CtaSection
+                language={language}
+                cta={content.cta}
+                onPrimaryAction={handleNavigateContact}
+                onSecondaryAction={handleNavigateContact}
+              />
 
-          <ContactSection
-            language={language}
-            contactSection={content.contactSection}
-            contactInfo={content.contactInfo}
-            preselectedService={preselectedInquiryService}
-          />
+              <ContactSection
+                language={language}
+                contactSection={content.contactSection}
+                contactInfo={content.contactInfo}
+                preselectedService={preselectedInquiryService}
+              />
+            </>
+          )}
         </main>
 
         <Footer

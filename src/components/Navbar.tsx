@@ -35,6 +35,7 @@ const NAV_LINKS: NavLinkItem[] = [
   { id: 'digital-ai', en: 'Digital & AI', ar: 'الرقمنة والذكاء الاصطناعي' },
   { id: 'why-apex', en: 'Why Apex', ar: 'لماذا أبيكس' },
   { id: 'contact', en: 'Contact', ar: 'تواصل معنا' },
+  { id: 'careers', en: 'Careers', ar: 'الوظائف' },
 ];
 
 const THEME_OPTIONS: {
@@ -128,7 +129,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 key={link.id}
                 href={`#${link.id}`}
                 onClick={(e) => handleLinkClick(e, link.id)}
-                className={`relative px-3 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E51E26] ${
+                className={`relative px-2.5 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E51E26] ${
                   isActive
                     ? 'text-[#E51E26] dark:text-white hover:text-[#E51E26] dark:hover:text-[#E51E26] font-semibold'
                     : 'text-[#374151] dark:text-white/75 hover:text-[#E51E26] dark:hover:text-[#E51E26]'
