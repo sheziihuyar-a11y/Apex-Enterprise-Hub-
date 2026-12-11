@@ -76,7 +76,7 @@ export const ShowcaseSection: React.FC<ShowcaseSectionProps> = React.memo(({ lan
                   onClick={() => setCategory(tab.key)}
                   className={`relative px-3 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer active:scale-95 ${
                     selected
-                      ? 'text-[#17191D] dark:text-white'
+                      ? 'text-white'
                       : 'text-[#5A606A] dark:text-white/65 hover:text-[#E51E26] dark:hover:text-[#E51E26]'
                   }`}
                 >
@@ -85,7 +85,7 @@ export const ShowcaseSection: React.FC<ShowcaseSectionProps> = React.memo(({ lan
                       layoutId="apex-showcase-tab-pill"
                       transition={{ type: 'spring', stiffness: 450, damping: 32 }}
                       aria-hidden="true"
-                      className="absolute inset-0 rounded-xl bg-white dark:bg-[#24272D] shadow-xs border border-black/[0.06] dark:border-white/[0.15]"
+                      className="absolute inset-0 rounded-xl bg-[#17191D] dark:bg-[#E51E26] shadow-sm"
                     />
                   )}
                   <span className="relative z-10">{tab[language]}</span>
