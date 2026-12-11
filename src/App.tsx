@@ -25,21 +25,14 @@ import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { AiAssistantWidget } from './components/AiAssistantWidget';
 
-const LazyAdminDashboard = lazy(() =>
-  import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
-);
-
 const LazyCareersPage = lazy(() =>
   import('./components/CareersPage').then((m) => ({ default: m.CareersPage })),
 );
 
-type AppView = 'home' | 'careers' | 'admin';
+type AppView = 'home' | 'careers';
 
 function resolveViewFromLocation(): AppView {
   if (typeof window === 'undefined') return 'home';
-  if (window.location.hash === '#admin' || window.location.search.includes('view=admin')) {
-    return 'admin';
-  }
   if (window.location.hash === '#careers' || window.location.search.includes('view=careers')) {
     return 'careers';
   }
@@ -78,7 +71,6 @@ export default function App() {
   const [selectedServiceModal, setSelectedServiceModal] = useState<ServiceItem | null>(null);
   const [preselectedInquiryService, setPreselectedInquiryService] = useState<string>('');
   const [isConciergeOpen, setIsConciergeOpen] = useState<boolean>(false);
-  const [adminToken, setAdminToken] = useState<string>('');
   const [activeView, setActiveView] = useState<AppView>(resolveViewFromLocation);
 
   // Live OS color-scheme listener for automatic dark/light detection
@@ -153,7 +145,6 @@ export default function App() {
 
   // rAF-throttled active navigation scroll-spy with equality bailout
   useEffect(() => {
-    if (activeView === 'admin') return;
     if (activeView === 'careers') {
       setActiveSection('careers');
       return;
@@ -271,42 +262,6 @@ export default function App() {
     [scrollToSection],
   );
 
-  const handleOpenAdmin = useCallback(() => {
-    setActiveView('admin');
-    window.history.replaceState(null, '', '#admin');
-    window.scrollTo({ top: 0 });
-  }, []);
-
-  const handleExitAdmin = useCallback(() => {
-    setActiveView('home');
-    window.scrollTo({ top: 0 });
-    if (window.location.hash === '#admin') {
-      window.history.replaceState(null, '', '#home');
-    }
-  }, []);
-
-  if (activeView === 'admin') {
-    return (
-      <MotionConfig reducedMotion="user">
-        <Suspense
-          fallback={
-            <div className="min-h-screen flex items-center justify-center bg-[#F5F5F6] dark:bg-[#08090C] text-sm font-medium text-[#17191D] dark:text-white">
-              Loading Admin Portal...
-            </div>
-          }
-        >
-          <LazyAdminDashboard
-            initialContent={content}
-            token={adminToken}
-            onTokenChange={setAdminToken}
-            onContentSaved={setContent}
-            onExitAdmin={handleExitAdmin}
-          />
-        </Suspense>
-      </MotionConfig>
-    );
-  }
-
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-screen flex flex-col bg-[#F5F5F6] dark:bg-[#08090C] text-[#17191D] dark:text-[#F4F6FA] transition-colors duration-300">
@@ -395,7 +350,6 @@ export default function App() {
           resolvedTheme={resolvedTheme}
           onNavigateSection={scrollToSection}
           onSelectService={setSelectedServiceModal}
-          onOpenAdmin={handleOpenAdmin}
         />
 
         <ServiceModal
@@ -412,21 +366,6 @@ export default function App() {
           onOpenChange={setIsConciergeOpen}
           onSelectRecommendedService={handleSelectRecommendedService}
         />
-
-        {adminToken && (
-          <div className="fixed bottom-4 end-4 sm:bottom-6 sm:end-6 z-40 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-2xl apex-glass-surface text-[#17191D] dark:text-white border border-black/10 dark:border-white/15">
-            <span className="text-[11px] font-semibold opacity-75 hidden sm:inline">
-              {language === 'en' ? 'Admin Preview' : 'معاينة المدير'}
-            </span>
-            <button
-              type="button"
-              onClick={handleOpenAdmin}
-              className="px-3 py-1.5 text-xs font-semibold bg-[#E51E26] hover:bg-[#c8181f] text-white rounded-xl transition-all active:scale-95 cursor-pointer"
-            >
-              {language === 'en' ? 'Back to Admin' : 'العودة للوحة التحكم'}
-            </button>
-          </div>
-        )}
       </div>
     </MotionConfig>
   );

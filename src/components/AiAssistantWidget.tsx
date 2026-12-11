@@ -24,8 +24,6 @@ import { ApexAssistantOrb } from './ApexAssistantOrb';
 import type { VoiceCoreState } from './VoiceCore3DCanvas';
 import { ALLOWED_SERVICE_CATEGORIES } from '../lib/validation';
 import { wsApiUrl } from '../lib/apiBase';
-import { submitToAppsScript } from '../lib/appsScriptClient';
-import { saveLocalInquiry } from '../lib/localFallbackStore';
 import {
   ASSISTANT_FAQ_ITEMS,
   getContextualFollowUps,
@@ -59,6 +57,7 @@ interface BookedDealSummary {
   phone: string;
   serviceCategory: string;
   dealSummary?: string;
+  whatsappLink?: string;
 }
 
 interface ChatMessage {
@@ -109,8 +108,8 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
           </p>
 
           {msg.role === 'model' && msg.bookingConfirmed && (
-            <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-xs">
-              <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300 mb-1">
+            <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-xs space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {language === 'en' ? 'Deal Booked!' : 'تم تأكيد الحجز!'}
@@ -122,6 +121,19 @@ const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
               <p className="text-[11px] text-[#5A606A] dark:text-white/65">
                 {msg.bookingConfirmed.serviceCategory} · Ref #{msg.bookingConfirmed.id.slice(0, 6).toUpperCase()}
               </p>
+              {msg.bookingConfirmed.whatsappLink && (
+                <div className="pt-1">
+                  <a
+                    href={msg.bookingConfirmed.whatsappLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-white bg-[#25D366] hover:bg-[#20ba5a] rounded-lg transition-colors cursor-pointer"
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                    <span>{language === 'en' ? 'Confirm on WhatsApp' : 'تأكيد عبر واتساب'}</span>
+                  </a>
+                </div>
+              )}
             </div>
           )}
 
@@ -682,7 +694,9 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       };
 
       try {
-        const apiKey = (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+        const apiKey =
+          (import.meta.env.VITE_GEMINI_API_KEY || '').trim() ||
+          (typeof window !== 'undefined' ? localStorage.getItem('apex_gemini_api_key') || '' : '');
         if (!apiKey) {
           setMessages((prev) => prev.filter((m) => m.id !== modelMsgId));
           setErrorMsg(
@@ -858,34 +872,21 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       }
 
       try {
-        const saved = saveLocalInquiry({
-          fullName: bookName.trim(),
-          email: 'Booked via Assistant',
-          phone: bookPhone.trim(),
-          serviceCategory: bookService,
-          preferredContactMethod: 'WhatsApp',
-          projectDetails: `[Booked via Apex Assistant] ${bookDetails.trim() || 'Service request'}`,
-        });
-
-        await submitToAppsScript({
-          action: 'inquiry',
-          id: saved.id,
-          submittedAt: saved.createdAt,
-          source: 'ai_quick_book',
-          fullName: saved.fullName,
-          email: saved.email,
-          phone: saved.phone,
-          serviceCategory: saved.serviceCategory,
-          preferredContactMethod: saved.preferredContactMethod,
-          projectDetails: saved.projectDetails,
-        });
+        const id = `APEX-${Date.now().toString(36).toUpperCase()}`;
+        const summaryText = bookDetails.trim() || 'Service Request';
+        const isAr = language === 'ar';
+        const waText = isAr
+          ? `📌 طلب حجز عرض — أبيكس إنتربرايز هب\n----------------------------------------\nالاسم: ${bookName.trim()}\nالهاتف: ${bookPhone.trim()}\nالخدمة: ${bookService}\nالتفاصيل: ${summaryText}\nالمرجع: #${id}`
+          : `Deal Booking — Apex Enterprise Hub\n----------------------------------------\nName: ${bookName.trim()}\nPhone: ${bookPhone.trim()}\nService: ${bookService}\nDetails: ${summaryText}\nRef: #${id}`;
+        const whatsappLink = `https://wa.me/96899870750?text=${encodeURIComponent(waText)}`;
 
         const booked: BookedDealSummary = {
-          id: saved.id,
-          fullName: saved.fullName,
-          phone: saved.phone,
-          serviceCategory: saved.serviceCategory,
-          dealSummary: bookDetails.trim(),
+          id,
+          fullName: bookName.trim(),
+          phone: bookPhone.trim(),
+          serviceCategory: bookService,
+          dealSummary: summaryText,
+          whatsappLink,
         };
 
         setMessages((prev) => [
@@ -903,8 +904,8 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
             role: 'model',
             text:
               language === 'ar'
-                ? `يسعدنا خدمتك يا ${booked.fullName}! تم تسجيل طلبك وحجز العرض بنجاح، وسيتواصل معك فريقنا قريباً على الرقم ${booked.phone}.`
-                : `Got it, ${booked.fullName}! You’re all booked—our Apex team in Oman will message you shortly on ${booked.phone} to finalize your deal.`,
+                ? `يسعدنا خدمتك يا ${booked.fullName}! تم تسجيل تفاصيل حجز العرض بنجاح. اضغط على زر واتساب أدناه للتأكيد المباشر مع مكتب التنسيق.`
+                : `Got it, ${booked.fullName}! Your deal details are ready. Tap the WhatsApp button below for instant confirmation with our team in Oman.`,
             bookingConfirmed: booked,
           },
         ]);
@@ -916,8 +917,8 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       } catch {
         setBookingFormError(
           language === 'ar'
-            ? 'حدث خطأ أثناء إرسال الحجز. يرجى المحاولة مرة أخرى.'
-            : 'Unable to submit booking right now. Please try again.',
+            ? 'حدث خطأ أثناء إعداد الحجز. يرجى المحاولة مرة أخرى.'
+            : 'Unable to prepare booking right now. Please try again.',
         );
       } finally {
         setBookingSubmitting(false);

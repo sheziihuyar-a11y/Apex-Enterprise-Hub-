@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
-import { Phone, Mail, MapPin, Clock, MessageSquare, CheckCircle2, AlertCircle } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Phone,
+  Mail,
+  MapPin,
+  Clock,
+  MessageSquare,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  ExternalLink,
+  Send,
+} from 'lucide-react';
 import type { Language, SiteContent } from '../types/cms';
 import {
   ALLOWED_CONTACT_METHODS,
@@ -8,10 +19,6 @@ import {
   buildWhatsAppUrl,
   validateInquiryInput,
 } from '../lib/validation';
-import { apiUrl, parseJsonSafe } from '../lib/apiBase';
-import { submitToAppsScript } from '../lib/appsScriptClient';
-import { saveLocalInquiry } from '../lib/localFallbackStore';
-import type { InquiryRecord } from '../types/cms';
 
 interface ContactSectionProps {
   language: Language;
@@ -39,19 +46,73 @@ const METHOD_AR_LABELS: Record<string, string> = {
   WhatsApp: 'واتساب',
 };
 
+const WHATSAPP_COORDINATION_NUMBER = '96899870750';
+const COORDINATION_EMAIL = 'apexenterprisehub@gmail.com';
+
+function formatInquiryMessage(
+  data: {
+    fullName: string;
+    companyName: string;
+    email: string;
+    phone: string;
+    serviceCategory: string;
+    preferredContactMethod: string;
+    projectDetails: string;
+  },
+  language: Language,
+): { message: string; subject: string } {
+  const isAr = language === 'ar';
+  const company = data.companyName.trim() || (isAr ? 'غير محدد' : 'N/A');
+  const serviceLabel = isAr ? SERVICE_AR_LABELS[data.serviceCategory] || data.serviceCategory : data.serviceCategory;
+  const methodLabel = isAr ? METHOD_AR_LABELS[data.preferredContactMethod] || data.preferredContactMethod : data.preferredContactMethod;
+
+  const subject = isAr
+    ? `طلب خدمة من أبيكس: ${data.fullName} (${serviceLabel})`
+    : `Apex Enterprise Hub Inquiry: ${data.fullName} (${data.serviceCategory})`;
+
+  const message = isAr
+    ? [
+        '📌 طلب خدمة جديد — أبيكس إنتربرايز هب',
+        '----------------------------------------',
+        `الاسم الكامل: ${data.fullName}`,
+        `اسم الشركة: ${company}`,
+        `البريد الإلكتروني: ${data.email}`,
+        `الهاتف / واتساب: ${data.phone}`,
+        `فئة الخدمة: ${serviceLabel}`,
+        `طريقة التواصل المفضلة: ${methodLabel}`,
+        '',
+        'تفاصيل المشروع أو الطلب:',
+        data.projectDetails,
+      ].join('\n')
+    : [
+        'New Business Inquiry — Apex Enterprise Hub',
+        '----------------------------------------',
+        `Full Name: ${data.fullName}`,
+        `Company: ${company}`,
+        `Email: ${data.email}`,
+        `Phone / WhatsApp: ${data.phone}`,
+        `Service Category: ${data.serviceCategory}`,
+        `Preferred Contact Method: ${data.preferredContactMethod}`,
+        '',
+        'Project Details:',
+        data.projectDetails,
+      ].join('\n');
+
+  return { message, subject };
+}
+
 const DirectCoordinationDesk: React.FC<{
   language: Language;
   contactInfo: SiteContent['contactInfo'];
 }> = React.memo(({ language, contactInfo }) => {
   const whatsappUrl = useMemo(
     () =>
-      buildWhatsAppUrl(
-        contactInfo.whatsapp,
+      `https://wa.me/${WHATSAPP_COORDINATION_NUMBER}?text=${encodeURIComponent(
         language === 'en'
           ? 'Hello Apex Enterprise Hub, I would like to discuss a business inquiry.'
           : 'مرحباً أبيكس إنتربرايز هب، أرغب في مناقشة طلب خدمة.',
-      ),
-    [contactInfo.whatsapp, language],
+      )}`,
+    [language],
   );
 
   return (
@@ -79,11 +140,11 @@ const DirectCoordinationDesk: React.FC<{
               {language === 'en' ? 'Phone' : 'الهاتف'}
             </p>
             <a
-              href={`tel:${contactInfo.phone.replace(/\s+/g, '')}`}
+              href={`tel:+${WHATSAPP_COORDINATION_NUMBER}`}
               dir="ltr"
               className="text-sm font-semibold text-white hover:text-[#E51E26] transition-colors inline-block"
             >
-              {contactInfo.phone}
+              +968 9987 0750
             </a>
           </div>
         </div>
@@ -95,13 +156,13 @@ const DirectCoordinationDesk: React.FC<{
               {language === 'en' ? 'WhatsApp' : 'واتساب'}
             </p>
             <a
-              href={whatsappUrl || '#contact'}
+              href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
               dir="ltr"
               className="text-sm font-semibold text-white hover:text-[#E51E26] transition-colors inline-block"
             >
-              {contactInfo.whatsapp}
+              +968 9987 0750
             </a>
           </div>
         </div>
@@ -113,11 +174,11 @@ const DirectCoordinationDesk: React.FC<{
               {language === 'en' ? 'Email' : 'البريد الإلكتروني'}
             </p>
             <a
-              href={`mailto:${contactInfo.email}`}
+              href={`mailto:${COORDINATION_EMAIL}`}
               dir="ltr"
               className="text-sm font-semibold text-white hover:text-[#E51E26] transition-colors inline-block break-all"
             >
-              {contactInfo.email}
+              {COORDINATION_EMAIL}
             </a>
           </div>
         </div>
@@ -147,21 +208,19 @@ const DirectCoordinationDesk: React.FC<{
         </div>
       </div>
 
-      {whatsappUrl && (
-        <div className="mt-8 pt-6 border-t border-white/15">
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#E51E26] hover:bg-[#c8181f] rounded-2xl transition-all active:scale-[0.98]"
-          >
-            <MessageSquare className="w-4 h-4" aria-hidden="true" />
-            <span>
-              {language === 'en' ? 'Chat on WhatsApp' : 'تحدث معنا عبر واتساب'}
-            </span>
-          </a>
-        </div>
-      )}
+      <div className="mt-8 pt-6 border-t border-white/15">
+        <a
+          href={whatsappUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#E51E26] hover:bg-[#c8181f] rounded-2xl transition-all active:scale-[0.98]"
+        >
+          <MessageSquare className="w-4 h-4" aria-hidden="true" />
+          <span>
+            {language === 'en' ? 'Chat on WhatsApp' : 'تحدث معنا عبر واتساب'}
+          </span>
+        </a>
+      </div>
     </motion.div>
   );
 });
@@ -183,11 +242,18 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
   const [honeypot, setHoneypot] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [submitState, setSubmitState] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
-  const [serverMessage, setServerMessage] = useState('');
-  const [staticForwardLinks, setStaticForwardLinks] = useState<{
-    mailtoHref: string;
+  const [errorMessage, setErrorMessage] = useState('');
+
+  // Formatted redirect payload state for modal
+  const [readyRedirect, setReadyRedirect] = useState<{
     whatsappHref: string;
+    emailHref: string;
+    summary: {
+      fullName: string;
+      serviceCategory: string;
+      phone: string;
+      email: string;
+    };
   } | null>(null);
 
   useEffect(() => {
@@ -196,9 +262,9 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
     }
   }, [preselectedService]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setServerMessage('');
+    setErrorMessage('');
 
     const payload = {
       fullName,
@@ -215,8 +281,7 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
     const clientCheck = validateInquiryInput(payload);
     if (!clientCheck.valid) {
       setFieldErrors(clientCheck.errors);
-      setSubmitState('error');
-      setServerMessage(
+      setErrorMessage(
         language === 'en'
           ? 'Please review the highlighted fields below.'
           : 'يرجى مراجعة الحقول الموضحة أدناه.',
@@ -225,118 +290,48 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
     }
 
     setFieldErrors({});
-    setStaticForwardLinks(null);
-    setSubmitState('submitting');
 
-    const saveWithoutNode = async () => {
-      const saved = saveLocalInquiry({
+    const { message, subject } = formatInquiryMessage(
+      {
         fullName,
         companyName,
         email,
         phone,
         serviceCategory,
-        preferredContactMethod: preferredContactMethod as InquiryRecord['preferredContactMethod'],
+        preferredContactMethod,
         projectDetails,
-      });
+      },
+      language,
+    );
 
-      const scriptResult = await submitToAppsScript({
-        action: 'inquiry',
-        id: saved.id,
-        submittedAt: saved.createdAt,
-        source: 'contact_form',
-        fullName: saved.fullName,
-        companyName: saved.companyName,
-        email: saved.email,
-        phone: saved.phone,
-        serviceCategory: saved.serviceCategory,
-        preferredContactMethod: saved.preferredContactMethod,
-        projectDetails: saved.projectDetails,
-        recipientEmail: contactInfo.email,
-      });
+    const whatsappHref = `https://wa.me/${WHATSAPP_COORDINATION_NUMBER}?text=${encodeURIComponent(
+      message,
+    )}`;
+    const emailHref = `mailto:${COORDINATION_EMAIL}?subject=${encodeURIComponent(
+      subject,
+    )}&body=${encodeURIComponent(message)}`;
 
-      const summaryLines = [
-        `Ref: ${saved.id}`,
-        `Name: ${saved.fullName}`,
-        ...(saved.companyName ? [`Company: ${saved.companyName}`] : []),
-        `Email: ${saved.email}`,
-        `Phone / WhatsApp: ${saved.phone}`,
-        `Service: ${saved.serviceCategory}`,
-        `Preferred Contact: ${saved.preferredContactMethod}`,
-        `Details: ${saved.projectDetails}`,
-      ].join('\n');
+    setReadyRedirect({
+      whatsappHref,
+      emailHref,
+      summary: {
+        fullName,
+        serviceCategory,
+        phone,
+        email,
+      },
+    });
+  };
 
-      setStaticForwardLinks({
-        mailtoHref: `mailto:${encodeURIComponent(contactInfo.email)}?subject=${encodeURIComponent(`Apex Inquiry: ${saved.fullName} (${saved.serviceCategory})`)}&body=${encodeURIComponent(summaryLines)}`,
-        whatsappHref: buildWhatsAppUrl(contactInfo.phone, summaryLines),
-      });
-      setSubmitState('success');
-      if (scriptResult.configured && scriptResult.delivered) {
-        setServerMessage(
-          language === 'en'
-            ? 'Thank you! Your inquiry was sent directly to Apex Enterprise Hub (Google Sheet & Gmail) without any server delay.'
-            : 'شكراً لتواصلك معنا! تم إرسال طلبك مباشرة إلى أبيكس (Google Sheet وGmail) بنجاح.',
-        );
-      } else {
-        setServerMessage(
-          language === 'en'
-            ? 'Saved locally on this browser. You can also send it directly via Email/Gmail or WhatsApp, or export it from the Admin Portal.'
-            : 'تم حفظ طلبك محلياً في هذا المتصفح. يمكنك أيضاً إرساله مباشرة عبر البريد الإلكتروني (Gmail) أو واتساب، أو تصديره من لوحة التحكم.',
-        );
-      }
-      setFullName('');
-      setCompanyName('');
-      setEmail('');
-      setPhone('');
-      setProjectDetails('');
-      setHoneypot('');
-      renderedAtRef.current = Date.now();
-    };
-
-    try {
-      const res = await fetch(apiUrl('/api/inquiries'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await parseJsonSafe<{
-        error?: string;
-        errors?: Record<string, string>;
-        message?: string;
-      }>(res);
-
-      if (!data) {
-        await saveWithoutNode();
-        return;
-      }
-
-      if (!res.ok) {
-        setSubmitState('error');
-        if (data.errors) setFieldErrors(data.errors);
-        setServerMessage(
-          data.error ||
-            (language === 'en'
-              ? 'Unable to submit your inquiry right now.'
-              : 'تعذر إرسال طلبك في الوقت الحالي.'),
-        );
-        return;
-      }
-
-      setSubmitState('success');
-      setServerMessage(
-        language === 'en'
-          ? 'Thank you. Your inquiry has been received and saved for our coordination team.'
-          : 'شكراً لتواصلك معنا. تم استلام طلبك بنجاح وسيقوم فريقنا بمراجعته والتواصل معك.',
-      );
-      setFullName('');
-      setCompanyName('');
-      setEmail('');
-      setPhone('');
-      setProjectDetails('');
-      setHoneypot('');
-      renderedAtRef.current = Date.now();
-    } catch {
-      await saveWithoutNode();
-    }
+  const handleResetForm = () => {
+    setFullName('');
+    setCompanyName('');
+    setEmail('');
+    setPhone('');
+    setProjectDetails('');
+    setHoneypot('');
+    renderedAtRef.current = Date.now();
+    setReadyRedirect(null);
   };
 
   return (
@@ -364,10 +359,9 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
         </div>
 
         <div className="grid lg:grid-cols-12 gap-8 items-start">
-          {/* Memoized Left Column: typing in the form no longer re-renders this desk card */}
           <DirectCoordinationDesk language={language} contactInfo={contactInfo} />
 
-          {/* Right Column: Validated Glass Inquiry Form */}
+          {/* Validated Inquiry Form */}
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             whileInView={{ opacity: 1, y: 0 }}
@@ -553,68 +547,118 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
                 )}
               </div>
 
-              {submitState === 'success' && serverMessage && (
-                <div
-                  role="status"
-                  className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 text-sm space-y-2.5"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
-                    <span>{serverMessage}</span>
-                  </div>
-                  {staticForwardLinks && (
-                    <div className="flex flex-wrap gap-2 ps-6">
-                      <a
-                        href={staticForwardLinks.mailtoHref}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-[#17191D] text-[#17191D] dark:text-white border border-emerald-300 dark:border-emerald-500/40 hover:border-[#E51E26]"
-                      >
-                        <Mail className="w-3.5 h-3.5 text-[#E51E26]" aria-hidden="true" />
-                        <span>{language === 'en' ? 'Send via Email / Gmail' : 'إرسال عبر البريد (Gmail)'}</span>
-                      </a>
-                      {staticForwardLinks.whatsappHref && (
-                        <a
-                          href={staticForwardLinks.whatsappHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#17191D] text-white hover:bg-[#E51E26]"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{language === 'en' ? 'Send via WhatsApp' : 'إرسال عبر واتساب'}</span>
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {submitState === 'error' && serverMessage && (
+              {errorMessage && (
                 <div
                   role="alert"
                   className="flex items-start gap-2.5 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-500/30 text-[#991B1B] dark:text-red-200 text-sm"
                 >
                   <AlertCircle className="w-4 h-4 text-[#E51E26] dark:text-red-400 mt-0.5 shrink-0" />
-                  <span>{serverMessage}</span>
+                  <span>{errorMessage}</span>
                 </div>
               )}
 
               <motion.button
                 type="submit"
                 whileTap={{ scale: 0.97 }}
-                disabled={submitState === 'submitting'}
-                className="w-full sm:w-auto px-8 py-3.5 text-sm font-semibold text-white bg-[#E51E26] hover:bg-[#c8181f] disabled:opacity-60 rounded-2xl shadow-[0_12px_28px_-8px_rgba(229,30,38,0.48)] transition-colors cursor-pointer"
+                className="w-full sm:w-auto px-8 py-3.5 text-sm font-semibold text-white bg-[#E51E26] hover:bg-[#c8181f] rounded-2xl shadow-[0_12px_28px_-8px_rgba(229,30,38,0.48)] transition-all cursor-pointer"
               >
-                {submitState === 'submitting'
-                  ? language === 'en'
-                    ? 'Submitting...'
-                    : 'جاري الإرسال...'
-                  : language === 'en'
-                    ? 'Submit Inquiry'
-                    : 'إرسال الطلب'}
+                {language === 'en' ? 'Submit Inquiry' : 'إرسال الطلب'}
               </motion.button>
             </form>
           </motion.div>
         </div>
       </div>
+
+      {/* Centered Confirmation Modal Popup with green checkmark & WhatsApp / Email direct actions */}
+      <AnimatePresence>
+        {readyRedirect && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 14 }}
+              transition={{ type: 'spring', stiffness: 350, damping: 28 }}
+              className="bg-white dark:bg-[#17191D] text-[#17191D] dark:text-white rounded-[28px] max-w-md w-full p-6 sm:p-8 shadow-2xl border border-black/[0.08] dark:border-white/15 text-center space-y-5"
+            >
+              <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-950/60 rounded-full flex items-center justify-center mx-auto text-emerald-600 dark:text-emerald-400 ring-8 ring-emerald-50 dark:ring-emerald-950/30">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+
+              <div>
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold mb-1.5">
+                  {language === 'en' ? 'Inquiry Ready to Send!' : 'طلبك جاهز للإرسال!'}
+                </h3>
+                <p className="text-xs sm:text-sm text-[#5A606A] dark:text-[#D1D5DB] leading-relaxed">
+                  {language === 'en'
+                    ? 'Your inquiry details are structured and ready. Choose your preferred channel to send directly to Apex Enterprise Hub:'
+                    : 'تم تجهيز تفاصيل طلبك بنجاح. اختر طريقتك المفضلة للإرسال مباشرة إلى مكتب التنسيق في أبيكس:'}
+                </p>
+              </div>
+
+              {/* Inquiry Summary Tag */}
+              <div className="bg-[#F8F9FA] dark:bg-[#0E1015] rounded-xl p-3.5 text-start border border-black/5 dark:border-white/10 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-black/60 dark:text-white/60">
+                    {language === 'en' ? 'Client' : 'العميل'}:
+                  </span>
+                  <span className="font-bold">{readyRedirect.summary.fullName}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-black/60 dark:text-white/60">
+                    {language === 'en' ? 'Service' : 'الخدمة'}:
+                  </span>
+                  <span className="font-semibold text-[#E51E26]">{readyRedirect.summary.serviceCategory}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-black/60 dark:text-white/60">
+                    {language === 'en' ? 'Phone' : 'الهاتف'}:
+                  </span>
+                  <span dir="ltr" className="font-mono">{readyRedirect.summary.phone}</span>
+                </div>
+              </div>
+
+              {/* Action Buttons */}
+              <div className="space-y-3 pt-1">
+                <a
+                  href={readyRedirect.whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2.5 py-3.5 px-4 bg-[#25D366] hover:bg-[#20ba5a] text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-[0.98]"
+                >
+                  <MessageSquare className="w-4 h-4 shrink-0" />
+                  <span>{language === 'en' ? 'Send via WhatsApp' : 'إرسال عبر واتساب'}</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                </a>
+
+                <a
+                  href={readyRedirect.emailHref}
+                  className="w-full inline-flex items-center justify-center gap-2.5 py-3.5 px-4 bg-[#17191D] dark:bg-white hover:bg-black dark:hover:bg-[#E51E26] text-white dark:text-[#17191D] dark:hover:text-white rounded-xl text-sm font-bold shadow-sm transition-all active:scale-[0.98]"
+                >
+                  <Mail className="w-4 h-4 shrink-0" />
+                  <span>{language === 'en' ? 'Send via Email' : 'إرسال عبر البريد الإلكتروني'}</span>
+                </a>
+              </div>
+
+              <div className="pt-2 border-t border-black/5 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={handleResetForm}
+                  className="text-xs text-[#5A606A] dark:text-[#9CA3AF] hover:text-[#17191D] dark:hover:text-white underline cursor-pointer"
+                >
+                  {language === 'en' ? 'Close & Clear Form' : 'إغلاق ومسح النموذج'}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 });

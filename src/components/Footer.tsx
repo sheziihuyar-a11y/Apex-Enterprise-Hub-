@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { X, Lock } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { Language, ServiceItem, SiteContent } from '../types/cms';
 import type { ResolvedTheme } from '../lib/theme';
 import { ApexLogo } from './ApexLogo';
@@ -12,7 +12,6 @@ interface FooterProps {
   resolvedTheme: ResolvedTheme;
   onNavigateSection: (sectionId: string) => void;
   onSelectService: (service: ServiceItem) => void;
-  onOpenAdmin: () => void;
 }
 
 const QUICK_LINKS = [
@@ -31,7 +30,6 @@ export const Footer: React.FC<FooterProps> = React.memo(({
   resolvedTheme,
   onNavigateSection,
   onSelectService,
-  onOpenAdmin,
 }) => {
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
   const currentYear = new Date().getFullYear();
@@ -189,14 +187,6 @@ export const Footer: React.FC<FooterProps> = React.memo(({
               className="hover:text-[#E51E26] dark:hover:text-[#E51E26] transition-colors cursor-pointer"
             >
               {language === 'en' ? 'Terms & Conditions' : 'الشروط والأحكام'}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenAdmin}
-              className="inline-flex items-center gap-1.5 text-[#17191D]/80 dark:text-white/75 hover:text-[#E51E26] font-semibold transition-colors cursor-pointer"
-            >
-              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{language === 'en' ? 'Admin Portal' : 'بوابة الإدارة'}</span>
             </button>
           </div>
         </div>

@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  constantTimeEqual,
   getConfiguredAppsScriptUrl,
-  getConfiguredStaticAdminPassword,
-  hasConfiguredStaticAdminPassword,
+  getConfiguredGeminiApiKey,
   isValidAppsScriptUrl,
-  verifyStaticAdminPassword,
+  saveCustomGeminiApiKey,
 } from './staticConfig.ts';
 import {
   buildAppsScriptJobPayload,
@@ -14,17 +12,8 @@ import {
   submitToAppsScript,
 } from './appsScriptClient.ts';
 
-test('staticConfig reads VITE_ADMIN_PASSWORD from env without hardcoding defaults', () => {
-  assert.equal(getConfiguredStaticAdminPassword({}), '');
-  assert.equal(hasConfiguredStaticAdminPassword({}), false);
-  assert.equal(verifyStaticAdminPassword('anything', {}), false);
-
-  const mockEnv = { VITE_ADMIN_PASSWORD: '  CF-Env-Pass-2026  ' };
-  assert.equal(hasConfiguredStaticAdminPassword(mockEnv), true);
-  assert.equal(verifyStaticAdminPassword('CF-Env-Pass-2026', mockEnv), true);
-  assert.equal(verifyStaticAdminPassword('wrong-pass', mockEnv), false);
-  assert.equal(constantTimeEqual('abc', 'abc'), true);
-  assert.equal(constantTimeEqual('abc', 'abcd'), false);
+test('staticConfig handles Gemini API key configuration', () => {
+  assert.equal(typeof getConfiguredGeminiApiKey(), 'string');
 });
 
 test('isValidAppsScriptUrl only allows HTTPS Google Apps Script web app URLs', () => {

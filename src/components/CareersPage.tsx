@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,6 +13,8 @@ import {
   AlertCircle,
   X,
   Globe,
+  MessageSquare,
+  ExternalLink,
 } from 'lucide-react';
 import type { Language, ServiceCategory, SiteContent } from '../types/cms';
 import {
@@ -26,15 +28,79 @@ import {
 } from '../data/jobOpenings';
 import {
   MAX_CV_FILE_BYTES,
-  buildWhatsAppUrl,
   formatFileSize,
   getCvExtension,
   sanitizeCvFileName,
   validateJobApplicationInput,
 } from '../lib/validation';
-import { apiUrl, parseJsonSafe } from '../lib/apiBase';
-import { buildAppsScriptJobPayload, submitToAppsScript } from '../lib/appsScriptClient';
-import { saveLocalJobApplication } from '../lib/localFallbackStore';
+
+const WHATSAPP_COORDINATION_NUMBER = '96899870750';
+const COORDINATION_EMAIL = 'apexenterprisehub@gmail.com';
+
+function formatJobApplicationMessage(
+  data: {
+    fullName: string;
+    phone: string;
+    email: string;
+    position: string;
+    experienceYears: string;
+    currentLocation: string;
+    coverNote: string;
+    nationality?: string;
+    visaStatus?: string;
+    portfolioUrl?: string;
+    cvFileName?: string;
+  },
+  isAr: boolean,
+): { message: string; subject: string } {
+  const subject = isAr
+    ? `طلب توظيف: ${data.fullName} — ${data.position}`
+    : `Job Application: ${data.fullName} — ${data.position}`;
+
+  const message = isAr
+    ? [
+        '📄 طلب توظيف — أبيكس إنتربرايز هب',
+        '----------------------------------------',
+        `الاسم الكامل: ${data.fullName}`,
+        `الوظيفة المطلوبة: ${data.position}`,
+        `سنوات الخبرة: ${data.experienceYears}`,
+        `الموقع الحالي: ${data.currentLocation}`,
+        `رقم الهاتف / واتساب: ${data.phone}`,
+        `البريد الإلكتروني: ${data.email}`,
+        ...(data.nationality ? [`الجنسية: ${data.nationality}`] : []),
+        ...(data.visaStatus ? [`حالة التأشيرة: ${data.visaStatus}`] : []),
+        ...(data.portfolioUrl ? [`رابط معرض الأعمال: ${data.portfolioUrl}`] : []),
+        ...(data.cvFileName ? [`اسم ملف السيرة الذاتية: ${data.cvFileName}`] : []),
+        '',
+        'نبذة عن الخبرات والمؤهلات:',
+        data.coverNote || 'N/A',
+        '',
+        '----------------------------------------',
+        'ملاحظة: يرجى إرفاق السيرة الذاتية (PDF) قبل الإرسال.',
+      ].join('\n')
+    : [
+        'Job Application — Apex Enterprise Hub',
+        '----------------------------------------',
+        `Full Name: ${data.fullName}`,
+        `Position / Role: ${data.position}`,
+        `Years of Experience: ${data.experienceYears}`,
+        `Current Location: ${data.currentLocation}`,
+        `Phone / WhatsApp: ${data.phone}`,
+        `Email: ${data.email}`,
+        ...(data.nationality ? [`Nationality: ${data.nationality}`] : []),
+        ...(data.visaStatus ? [`Visa Status: ${data.visaStatus}`] : []),
+        ...(data.portfolioUrl ? [`Portfolio URL: ${data.portfolioUrl}`] : []),
+        ...(data.cvFileName ? [`CV Filename: ${data.cvFileName}`] : []),
+        '',
+        'Cover Note & Qualifications:',
+        data.coverNote || 'N/A',
+        '',
+        '----------------------------------------',
+        'Note: Please attach your CV/Resume (PDF) before sending.',
+      ].join('\n');
+
+  return { message, subject };
+}
 
 interface CareersPageProps {
   language: Language;
@@ -83,15 +149,35 @@ export const CareersPage: React.FC<CareersPageProps> = ({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [submittedRecord, setSubmittedRecord] = useState<{
-    id: string;
-    position: string;
-    cvOriginalName: string;
-    isStaticLocal?: boolean;
-    appsScriptDelivered?: boolean;
-    mailtoHref?: string;
-    whatsappHref?: string;
+  const [readyRedirect, setReadyRedirect] = useState<{
+    whatsappHref: string;
+    emailHref: string;
+    summary: {
+      fullName: string;
+      position: string;
+      phone: string;
+      email: string;
+      cvFileName?: string;
+    };
   } | null>(null);
+
+  const handleResetApplicationForm = () => {
+    setFullName('');
+    setNationalityOption(NATIONALITY_OPTIONS[0].value);
+    setCustomNationality('');
+    setOmanPresence('In Oman');
+    setOutsideLocation('');
+    setLocation(OMAN_LOCATION_OPTIONS[0].value);
+    setVisaStatus(VISA_STATUS_OPTIONS[0].value);
+    setEmail('');
+    setPhone('');
+    setPortfolioUrl('');
+    setCoverNote('');
+    setCustomPosition('');
+    handleClearCv();
+    renderedAtRef.current = Date.now();
+    setReadyRedirect(null);
+  };
 
   const filteredOpenings = useMemo(() => {
     if (divisionFilter === 'all') return JOB_OPENINGS;
@@ -126,7 +212,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({
 
   const handleSelectOpening = (roleTitleEn: string) => {
     setSelectedPositionOption(roleTitleEn);
-    setSubmittedRecord(null);
+    setReadyRedirect(null);
     setFieldErrors((prev) => ({ ...prev, position: '' }));
     formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -193,7 +279,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setServerError('');
 
@@ -225,155 +311,43 @@ export const CareersPage: React.FC<CareersPageProps> = ({
       return;
     }
 
-    if (!cvDataUrl) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        cv: isAr
-          ? 'يرجى إرفاق ملف السيرة الذاتية قبل الإرسال.'
-          : 'Please upload your CV before submitting.',
-      }));
-      return;
-    }
-
     setFieldErrors({});
-    setSubmitting(true);
 
-    const saveWithoutNode = async () => {
-      const saved = await saveLocalJobApplication(
-        {
-          fullName,
-          nationality: effectiveNationality,
-          omanPresence,
-          email,
-          phone,
-          location: effectiveLocation,
-          visaStatus,
-          position: effectivePosition,
-          experienceYears,
-          portfolioUrl,
-          coverNote,
-          cvOriginalName: cvFileName,
-          cvSizeBytes: cvFileSize,
-        },
-        cvDataUrl,
-      );
-
-      const scriptPayload = buildAppsScriptJobPayload(
-        {
-          id: saved.id,
-          submittedAt: saved.createdAt,
-          source: 'careers_page',
-          fullName: saved.fullName,
-          nationality: saved.nationality,
-          omanPresence: saved.omanPresence,
-          location: saved.location,
-          visaStatus: saved.visaStatus,
-          email: saved.email,
-          phone: saved.phone,
-          position: saved.position,
-          experienceYears: saved.experienceYears,
-          portfolioUrl: saved.portfolioUrl,
-          coverNote: saved.coverNote,
-          cvOriginalName: saved.cvOriginalName,
-          cvSizeBytes: saved.cvSizeBytes,
-          recipientEmail: contactInfo.email,
-        },
-        cvDataUrl,
-      );
-      const scriptResult = await submitToAppsScript(scriptPayload);
-
-      const summaryLines = [
-        `Application Ref: ${saved.id}`,
-        `Name: ${saved.fullName}`,
-        `Nationality: ${saved.nationality}`,
-        `Location Status: ${saved.omanPresence} (${saved.location})`,
-        `Visa Status: ${saved.visaStatus}`,
-        `Position: ${saved.position}`,
-        `Experience: ${saved.experienceYears}`,
-        `Email: ${saved.email}`,
-        `Phone / WhatsApp: ${saved.phone}`,
-        ...(saved.portfolioUrl ? [`Portfolio: ${saved.portfolioUrl}`] : []),
-        `CV Filename: ${saved.cvOriginalName}`,
-        `Skills & Note: ${saved.coverNote}`,
-      ].join('\n');
-
-      setSubmittedRecord({
-        id: saved.id,
-        position: saved.position,
-        cvOriginalName: saved.cvOriginalName,
-        isStaticLocal: true,
-        appsScriptDelivered: Boolean(scriptResult.configured && scriptResult.delivered),
-        mailtoHref: `mailto:${encodeURIComponent(contactInfo.email)}?subject=${encodeURIComponent(`Job Application: ${saved.fullName} — ${saved.position}`)}&body=${encodeURIComponent(summaryLines)}`,
-        whatsappHref: buildWhatsAppUrl(contactInfo.phone, summaryLines),
-      });
-      setFullName('');
-      setNationalityOption(NATIONALITY_OPTIONS[0].value);
-      setCustomNationality('');
-      setOmanPresence('In Oman');
-      setOutsideLocation('');
-      setLocation(OMAN_LOCATION_OPTIONS[0].value);
-      setVisaStatus(VISA_STATUS_OPTIONS[0].value);
-      setEmail('');
-      setPhone('');
-      setPortfolioUrl('');
-      setCoverNote('');
-      setCustomPosition('');
-      handleClearCv();
-      renderedAtRef.current = Date.now();
-    };
-
-    try {
-      const res = await fetch(apiUrl('/api/job-applications'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await parseJsonSafe<{
-        id?: string;
-        error?: string;
-        errors?: Record<string, string>;
-      }>(res);
-
-      if (!data) {
-        await saveWithoutNode();
-        return;
-      }
-
-      if (!res.ok) {
-        if (data.errors) setFieldErrors(data.errors);
-        setServerError(
-          data.error ||
-            (isAr
-              ? 'يرجى التحقق من الحقول المحددة والمحاولة مجدداً.'
-              : 'Please verify your application details and try again.'),
-        );
-        return;
-      }
-
-      setSubmittedRecord({
-        id: data.id || `APP-${Date.now()}`,
+    const { message, subject } = formatJobApplicationMessage(
+      {
+        fullName,
+        phone,
+        email,
         position: effectivePosition,
-        cvOriginalName: cvFileName,
-      });
-      setFullName('');
-      setNationalityOption(NATIONALITY_OPTIONS[0].value);
-      setCustomNationality('');
-      setOmanPresence('In Oman');
-      setOutsideLocation('');
-      setLocation(OMAN_LOCATION_OPTIONS[0].value);
-      setVisaStatus(VISA_STATUS_OPTIONS[0].value);
-      setEmail('');
-      setPhone('');
-      setPortfolioUrl('');
-      setCoverNote('');
-      setCustomPosition('');
-      handleClearCv();
-      renderedAtRef.current = Date.now();
-    } catch {
-      await saveWithoutNode();
-    } finally {
-      setSubmitting(false);
-    }
+        experienceYears,
+        currentLocation: effectiveLocation,
+        coverNote,
+        nationality: effectiveNationality,
+        visaStatus,
+        portfolioUrl,
+        cvFileName,
+      },
+      isAr,
+    );
+
+    const whatsappHref = `https://wa.me/${WHATSAPP_COORDINATION_NUMBER}?text=${encodeURIComponent(
+      message,
+    )}`;
+    const emailHref = `mailto:${COORDINATION_EMAIL}?subject=${encodeURIComponent(
+      subject,
+    )}&body=${encodeURIComponent(message)}`;
+
+    setReadyRedirect({
+      whatsappHref,
+      emailHref,
+      summary: {
+        fullName,
+        position: effectivePosition,
+        phone,
+        email,
+        cvFileName,
+      },
+    });
   };
 
   return (
@@ -612,80 +586,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({
 
           {/* Application Form Card */}
           <div className="lg:col-span-8 bg-white dark:bg-[#14171E] rounded-[26px] p-6 sm:p-8 border border-black/[0.08] dark:border-white/[0.14]">
-            {submittedRecord ? (
-              <div
-                role="status"
-                data-testid="job-application-success"
-                className="py-10 px-4 text-center space-y-4"
-              >
-                <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
-                </div>
-                <h2 className="font-display text-2xl font-extrabold text-[#17191D] dark:text-white">
-                  {isAr ? 'تم استلام طلب التوظيف بنجاح' : 'Job Application Submitted'}
-                </h2>
-                <p className="text-sm text-[#4B5563] dark:text-[#D1D5DB] max-w-lg mx-auto leading-relaxed">
-                  {isAr
-                    ? `شكراً لتقديمك على وظيفة (${submittedRecord.position}). تم حفظ سيرتك الذاتية (${submittedRecord.cvOriginalName}) وسيتواصل معك فريق الموارد البشرية في حال مطابقة المؤهلات.`
-                    : `Thank you for applying for "${submittedRecord.position}". Your CV (${submittedRecord.cvOriginalName}) has been securely saved for HR review.`}
-                </p>
-                <p className="text-xs font-mono tabular-nums text-[#5A606A] dark:text-white/60">
-                  {isAr ? 'رقم المرجع:' : 'Application Reference:'} {submittedRecord.id}
-                </p>
-                {submittedRecord.isStaticLocal && (
-                  <div className="pt-2 space-y-2.5">
-                    <p className="text-xs text-[#5A606A] dark:text-[#D1D5DB] max-w-md mx-auto">
-                      {submittedRecord.appsScriptDelivered
-                        ? isAr
-                          ? 'تم إرسال طلبك وسيرتك الذاتية مباشرة إلى Google Sheet وGmail وGoogle Drive الخاص بفريق التوظيف.'
-                          : 'Your application and CV were delivered directly to our Google Sheet, Drive, and Gmail recruitment inbox without a backend server.'
-                        : isAr
-                          ? 'تم حفظ طلبك وسيرتك الذاتية في هذا المتصفح (وضع بدون خادم). يمكنك إرسال الطلب الآن عبر البريد أو واتساب، كما يمكن للإدارة رفعه مباشرة إلى Google Drive أو Gmail من لوحة التحكم.'
-                          : 'Saved in browser storage (serverless mode). You can also forward your application via Email/Gmail or WhatsApp, or export the CV directly to Google Drive/Gmail from Admin Portal.'}
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-2.5">
-                      {submittedRecord.mailtoHref && (
-                        <a
-                          href={submittedRecord.mailtoHref}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl border border-black/[0.12] dark:border-white/20 text-[#17191D] dark:text-white hover:border-[#E51E26]"
-                        >
-                          <Mail className="w-3.5 h-3.5 text-[#E51E26]" aria-hidden="true" />
-                          <span>{isAr ? 'إرسال عبر البريد (Gmail)' : 'Send via Email / Gmail'}</span>
-                        </a>
-                      )}
-                      {submittedRecord.whatsappHref && (
-                        <a
-                          href={submittedRecord.whatsappHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl bg-[#17191D] dark:bg-white/10 text-white hover:bg-[#E51E26]"
-                        >
-                          <Phone className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>{isAr ? 'إرسال عبر واتساب' : 'Send via WhatsApp'}</span>
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                )}
-                <div className="pt-3 flex flex-wrap items-center justify-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSubmittedRecord(null)}
-                    className="px-5 py-2.5 text-xs font-semibold text-white bg-[#E51E26] hover:bg-[#c8181f] rounded-xl transition-colors cursor-pointer"
-                  >
-                    {isAr ? 'تقديم طلب لوظيفة أخرى' : 'Submit Another Application'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onBackHome}
-                    className="px-5 py-2.5 text-xs font-semibold text-[#17191D] dark:text-white border border-black/[0.12] dark:border-white/20 hover:border-[#E51E26] rounded-xl transition-colors cursor-pointer"
-                  >
-                    {isAr ? 'العودة إلى الرئيسية' : 'Back to Home'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmit} noValidate className="space-y-5">
+            <form onSubmit={handleSubmit} noValidate className="space-y-5">
                 <div className="border-b border-black/[0.08] dark:border-white/[0.1] pb-4">
                   <h2 className="font-display text-xl sm:text-2xl font-extrabold text-[#17191D] dark:text-white">
                     {isAr ? 'نموذج التقديم الوظيفي' : 'Candidate Application Form'}
@@ -1229,10 +1130,110 @@ export const CareersPage: React.FC<CareersPageProps> = ({
                   </button>
                 </div>
               </form>
-            )}
           </div>
         </div>
       </section>
+
+      {/* Centered Job Application Confirmation Modal Popup */}
+      <AnimatePresence>
+        {readyRedirect && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 14 }}
+              transition={{ type: 'spring', stiffness: 350, damping: 28 }}
+              className="bg-white dark:bg-[#17191D] text-[#17191D] dark:text-white rounded-[28px] max-w-md w-full p-6 sm:p-8 shadow-2xl border border-black/[0.08] dark:border-white/15 text-center space-y-5"
+            >
+              <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-950/60 rounded-full flex items-center justify-center mx-auto text-emerald-600 dark:text-emerald-400 ring-8 ring-emerald-50 dark:ring-emerald-950/30">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+
+              <div>
+                <h3 className="font-display text-xl sm:text-2xl font-extrabold mb-1.5">
+                  {isAr ? 'طلب التوظيف جاهز للإرسال!' : 'Application Ready to Send!'}
+                </h3>
+                <p className="text-xs sm:text-sm text-[#5A606A] dark:text-[#D1D5DB] leading-relaxed">
+                  {isAr
+                    ? 'اختر إرسال طلب التوظيف عبر واتساب أو البريد الإلكتروني لمكتب الموارد البشرية:'
+                    : 'Choose whether to send your application via WhatsApp or Email to our HR desk:'}
+                </p>
+              </div>
+
+              {/* Applicant Summary */}
+              <div className="bg-[#F8F9FA] dark:bg-[#0E1015] rounded-xl p-3.5 text-start border border-black/5 dark:border-white/10 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-black/60 dark:text-white/60">
+                    {isAr ? 'المتقدم' : 'Applicant'}:
+                  </span>
+                  <span className="font-bold">{readyRedirect.summary.fullName}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-black/60 dark:text-white/60">
+                    {isAr ? 'الوظيفة' : 'Role'}:
+                  </span>
+                  <span className="font-semibold text-[#E51E26]">{readyRedirect.summary.position}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-black/60 dark:text-white/60">
+                    {isAr ? 'الهاتف' : 'Phone'}:
+                  </span>
+                  <span dir="ltr" className="font-mono">{readyRedirect.summary.phone}</span>
+                </div>
+              </div>
+
+              {/* Reminder Callout */}
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/40 text-start text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                <span className="text-base leading-none">📎</span>
+                <p className="font-medium leading-relaxed">
+                  {isAr
+                    ? 'تذكير: يرجى إرفاق ملف السيرة الذاتية (PDF) عند فتح المحادثة في واتساب أو مسودة البريد.'
+                    : 'Reminder: Please attach your CV/Resume (PDF) before sending when the chat or email opens.'}
+                </p>
+              </div>
+
+              {/* Two Action Buttons */}
+              <div className="space-y-3 pt-1">
+                <a
+                  href={readyRedirect.whatsappHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-2.5 py-3.5 px-4 bg-[#25D366] hover:bg-[#20ba5a] text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-[0.98]"
+                >
+                  <MessageSquare className="w-4 h-4 shrink-0" />
+                  <span>{isAr ? 'إرسال الطلب عبر واتساب' : 'Send Application via WhatsApp'}</span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                </a>
+
+                <a
+                  href={readyRedirect.emailHref}
+                  className="w-full inline-flex items-center justify-center gap-2.5 py-3.5 px-4 bg-[#17191D] dark:bg-white hover:bg-black dark:hover:bg-[#E51E26] text-white dark:text-[#17191D] dark:hover:text-white rounded-xl text-sm font-bold shadow-sm transition-all active:scale-[0.98]"
+                >
+                  <Mail className="w-4 h-4 shrink-0" />
+                  <span>{isAr ? 'إرسال عبر البريد الإلكتروني' : 'Send Application via Email'}</span>
+                </a>
+              </div>
+
+              <div className="pt-2 border-t border-black/5 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={handleResetApplicationForm}
+                  className="text-xs text-[#5A606A] dark:text-[#9CA3AF] hover:text-[#17191D] dark:hover:text-white underline cursor-pointer"
+                >
+                  {isAr ? 'إغلاق ومسح النموذج' : 'Close & Clear Form'}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };
