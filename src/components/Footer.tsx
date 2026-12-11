@@ -150,7 +150,7 @@ export const Footer: React.FC<FooterProps> = React.memo(({
             </h3>
             <ul className="space-y-2.5 text-sm text-[#4B5563] dark:text-[#D1D5DB]">
               <li dir="ltr">{content.contactInfo.phone}</li>
-              <li dir="ltr" className="break-all">
+              <li dir="ltr" className="whitespace-nowrap">
                 {content.contactInfo.email}
               </li>
               <li>{content.contactInfo.location[language]}</li>

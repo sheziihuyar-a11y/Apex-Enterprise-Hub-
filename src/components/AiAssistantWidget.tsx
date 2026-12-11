@@ -17,12 +17,13 @@ import {
   Send,
   X,
 } from 'lucide-react';
+import { GoogleGenAI } from '@google/genai';
 import type { Language } from '../types/cms';
 import type { ResolvedTheme } from '../lib/theme';
 import { ApexAssistantOrb } from './ApexAssistantOrb';
 import type { VoiceCoreState } from './VoiceCore3DCanvas';
 import { ALLOWED_SERVICE_CATEGORIES } from '../lib/validation';
-import { apiUrl, parseJsonSafe, wsApiUrl } from '../lib/apiBase';
+import { wsApiUrl } from '../lib/apiBase';
 import { submitToAppsScript } from '../lib/appsScriptClient';
 import { saveLocalInquiry } from '../lib/localFallbackStore';
 import {
@@ -681,111 +682,72 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       };
 
       try {
-        const res = await fetch(apiUrl('/api/ai-assistant/stream'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            message: trimmed,
-            history: historyPayload,
-            language,
-          }),
-        });
-
-        const contentType = (res.headers.get('content-type') || '').toLowerCase();
-        if (!res.ok || contentType.includes('text/html')) {
-          const errBody = (await parseJsonSafe<{ error?: string }>(res)) || {};
+        const apiKey = (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+        if (!apiKey) {
           setMessages((prev) => prev.filter((m) => m.id !== modelMsgId));
           setErrorMsg(
-            errBody.error ||
-              (language === 'ar'
-                ? 'تعذر الرد حالياً. يرجى المحاولة مرة أخرى.'
-                : 'Unable to reach Apex Assistant right now. Please try again.'),
+            language === 'ar'
+              ? 'يرجى ضبط مفتاح VITE_GEMINI_API_KEY للذكاء الاصطناعي.'
+              : 'Please configure VITE_GEMINI_API_KEY for Apex Assistant.',
           );
+          setStreamingText(false);
           return;
         }
 
-        const reader = res.body?.getReader();
-        if (!reader) {
-          setMessages((prev) => prev.filter((m) => m.id !== modelMsgId));
-          setErrorMsg(language === 'ar' ? 'تعذر قراءة الرد.' : 'Unable to read response.');
-          return;
-        }
+        const aiInstance = new GoogleGenAI({ apiKey });
+        const contents = [
+          ...historyPayload.map((h) => ({ role: h.role, parts: [{ text: h.text }] })),
+          { role: 'user', parts: [{ text: trimmed }] },
+        ];
 
-        const decoder = new TextDecoder();
-        let buffer = '';
+        const systemInstruction = [
+          'You are Noor, a warm, friendly human coordinator for Apex Enterprise Hub in Oman.',
+          `Respond exclusively in ${language === 'ar' ? 'warm, natural everyday Arabic suited for customers in Oman' : 'warm, friendly, conversational English'}.`,
+          'Write like a real helpful person chatting naturally—friendly, relaxed, clear, and genuine (2 to 4 concise plain-text sentences).',
+        ].join('\n');
 
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
+        const stream = await aiInstance.models.generateContentStream({
+          model: 'gemini-2.5-flash',
+          contents,
+          config: {
+            systemInstruction,
+          },
+        });
 
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-
-          for (const line of lines) {
-            const cleanLine = line.trim();
-            if (!cleanLine.startsWith('data:')) continue;
-            const jsonPart = cleanLine.slice(5).trim();
-            if (!jsonPart) continue;
-
-            try {
-              const evt = JSON.parse(jsonPart) as {
-                delta?: string;
-                done?: boolean;
-                recommendedService?: string;
-                followUpSuggestions?: string[];
-                bookingConfirmed?: BookedDealSummary;
-                error?: string;
-              };
-
-              if (evt.error) {
-                setErrorMsg(evt.error);
-                setMessages((prev) => prev.filter((m) => m.id !== modelMsgId || m.text.length > 0));
-                break;
-              }
-
-              if (evt.delta) {
-                latestBufferedText += evt.delta;
-                if (!rafPending) {
-                  rafPending = true;
-                  window.requestAnimationFrame(flushStreamText);
-                }
-              }
-
-              if (evt.done) {
-                const finalCopy = latestBufferedText;
-                setMessages((prev) =>
-                  prev.map((m) =>
-                    m.id === modelMsgId
-                      ? {
-                          ...m,
-                          text: finalCopy,
-                          isStreaming: false,
-                          recommendedService: evt.recommendedService || '',
-                          followUpSuggestions: Array.isArray(evt.followUpSuggestions)
-                            ? evt.followUpSuggestions
-                            : [],
-                          bookingConfirmed: evt.bookingConfirmed,
-                        }
-                      : m,
-                  ),
-                );
-              }
-            } catch {
-              // Skip malformed SSE line
+        for await (const chunk of stream) {
+          const delta = chunk.text || '';
+          if (delta) {
+            latestBufferedText += delta;
+            if (!rafPending) {
+              rafPending = true;
+              window.requestAnimationFrame(flushStreamText);
             }
           }
         }
 
+        const finalCopy = latestBufferedText;
+        const recommendedService = inferRecommendedServiceFromText(`${trimmed} ${finalCopy}`);
+        const followUpSuggestions = getContextualFollowUps(recommendedService, language);
+
         setMessages((prev) =>
-          prev.map((m) => (m.id === modelMsgId ? { ...m, isStreaming: false } : m)),
+          prev.map((m) =>
+            m.id === modelMsgId
+              ? {
+                  ...m,
+                  text: finalCopy,
+                  isStreaming: false,
+                  recommendedService,
+                  followUpSuggestions,
+                }
+              : m,
+          ),
         );
-      } catch {
+      } catch (err: unknown) {
         setMessages((prev) => prev.filter((m) => m.id !== modelMsgId || m.text.length > 0));
         setErrorMsg(
           language === 'ar'
-            ? 'حدث خطأ في الاتصال. يرجى المحاولة مرة أخرى.'
-            : 'Network error. Please try again.',
+            ? 'تعذر الوصول إلى المساعد الذكي حالياً. يرجى التحقق من مفتاح VITE_GEMINI_API_KEY.'
+            : 'Unable to reach Apex Assistant right now. Please check VITE_GEMINI_API_KEY.',
         );
       } finally {
         setStreamingText(false);
@@ -885,15 +847,17 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       setBookingFormError('');
       setBookingSubmitting(true);
 
-      const saveStaticBooking = async (): Promise<BookedDealSummary | null> => {
-        if (bookName.trim().length < 2 || bookPhone.trim().length < 6) {
-          setBookingFormError(
-            language === 'ar'
-              ? 'يرجى التحقق من البيانات المدخلة.'
-              : 'Please check your name, phone, and details.',
-          );
-          return null;
-        }
+      if (bookName.trim().length < 2 || bookPhone.trim().length < 6) {
+        setBookingFormError(
+          language === 'ar'
+            ? 'يرجى التحقق من الاسم ورقم الهاتف.'
+            : 'Please check your name, phone, and details.',
+        );
+        setBookingSubmitting(false);
+        return;
+      }
+
+      try {
         const saved = saveLocalInquiry({
           fullName: bookName.trim(),
           email: 'Booked via Assistant',
@@ -902,6 +866,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
           preferredContactMethod: 'WhatsApp',
           projectDetails: `[Booked via Apex Assistant] ${bookDetails.trim() || 'Service request'}`,
         });
+
         await submitToAppsScript({
           action: 'inquiry',
           id: saved.id,
@@ -914,59 +879,14 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
           preferredContactMethod: saved.preferredContactMethod,
           projectDetails: saved.projectDetails,
         });
-        return {
+
+        const booked: BookedDealSummary = {
           id: saved.id,
           fullName: saved.fullName,
           phone: saved.phone,
           serviceCategory: saved.serviceCategory,
           dealSummary: bookDetails.trim(),
         };
-      };
-
-      try {
-        const res = await fetch(apiUrl('/api/bookings'), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fullName: bookName,
-            phone: bookPhone,
-            serviceCategory: bookService,
-            preferredContactMethod: 'WhatsApp',
-            dealSummary: bookDetails,
-          }),
-        });
-        const parsed = await parseJsonSafe<{
-          id?: string;
-          fullName?: string;
-          phone?: string;
-          serviceCategory?: string;
-          dealSummary?: string;
-          error?: string;
-        }>(res);
-
-        let booked: BookedDealSummary | null = null;
-        if (!parsed) {
-          booked = await saveStaticBooking();
-          if (!booked) return;
-        } else {
-          const data = parsed;
-          if (!res.ok || !data.id) {
-            setBookingFormError(
-              data.error ||
-                (language === 'ar'
-                  ? 'يرجى التحقق من البيانات المدخلة.'
-                  : 'Please check your name, phone, and details.'),
-            );
-            return;
-          }
-          booked = {
-            id: data.id,
-            fullName: data.fullName || bookName.trim(),
-            phone: data.phone || bookPhone.trim(),
-            serviceCategory: data.serviceCategory || bookService,
-            dealSummary: data.dealSummary || bookDetails.trim(),
-          };
-        }
 
         setMessages((prev) => [
           ...prev,
@@ -994,33 +914,11 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
         setBookDetails('');
         setShowBookingSheet(false);
       } catch {
-        const booked = await saveStaticBooking();
-        if (booked) {
-          setMessages((prev) => [
-            ...prev,
-            {
-              id: `bk-u-${Date.now()}`,
-              role: 'user',
-              text:
-                language === 'ar'
-                  ? `حجز عرض: ${booked.serviceCategory} — ${booked.dealSummary || ''}`
-                  : `Book deal: ${booked.serviceCategory} — ${booked.dealSummary || ''}`,
-            },
-            {
-              id: `bk-m-${Date.now() + 1}`,
-              role: 'model',
-              text:
-                language === 'ar'
-                  ? `يسعدنا خدمتك يا ${booked.fullName}! تم حفظ طلبك محلياً في هذا المتصفح.`
-                  : `Got it, ${booked.fullName}! Saved in this browser—our team can also receive it via WhatsApp or Gmail.`,
-              bookingConfirmed: booked,
-            },
-          ]);
-          setBookName('');
-          setBookPhone('');
-          setBookDetails('');
-          setShowBookingSheet(false);
-        }
+        setBookingFormError(
+          language === 'ar'
+            ? 'حدث خطأ أثناء إرسال الحجز. يرجى المحاولة مرة أخرى.'
+            : 'Unable to submit booking right now. Please try again.',
+        );
       } finally {
         setBookingSubmitting(false);
       }
@@ -1055,7 +953,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       {/* Short Compact Liquid Glass Bar Dock */}
       <AnimatePresence>
         {!isOpen && (
-          <div className="fixed bottom-3 sm:bottom-5 inset-x-0 z-40 flex justify-center pointer-events-none px-3 sm:px-6">
+          <div className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 flex justify-end pointer-events-none px-0">
             <motion.button
               type="button"
               initial={{ opacity: 0, y: 14, scale: 0.96 }}
@@ -1068,7 +966,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
               aria-label={language === 'en' ? 'Open Apex Assistant' : 'فتح مساعد أبيكس'}
               data-theme-mode={resolvedTheme}
               data-testid="apex-assistant-launcher"
-              className="pointer-events-auto relative group w-auto max-w-[92vw] h-11 px-2.5 sm:px-3 rounded-2xl bg-white/88 dark:bg-[#17191D]/92 backdrop-blur-2xl saturate-150 text-[#17191D] dark:text-white border border-black/[0.12] dark:border-white/20 apex-lit-border flex items-center justify-between gap-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
+              className="pointer-events-auto relative group w-auto h-11 px-3 rounded-2xl bg-white/90 dark:bg-[#17191D]/95 backdrop-blur-md text-[#17191D] dark:text-white border border-black/[0.12] dark:border-white/20 apex-lit-border flex items-center gap-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
             >
               <span className="inline-flex items-center gap-2 min-w-0">
                 <ApexAssistantOrb size="sm" animated />
@@ -1077,7 +975,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
                 </span>
               </span>
 
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#E51E26] group-hover:bg-[#c8181f] text-white text-[11px] font-semibold shadow-[0_8px_18px_-6px_rgba(229,30,38,0.6)] transition-colors shrink-0 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#E51E26] group-hover:bg-[#c8181f] text-white text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap">
                 <span>{language === 'en' ? 'Ask' : 'اسأل'}</span>
                 <ArrowIcon className="w-3 h-3" aria-hidden="true" />
               </span>
@@ -1089,7 +987,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       {/* Clean, Friendly & Simple Assistant Panel */}
       <AnimatePresence>
         {isOpen && (
-          <div className="fixed bottom-4 sm:bottom-6 inset-x-0 z-50 flex justify-center pointer-events-none px-4">
+          <div className="fixed bottom-20 sm:bottom-24 right-4 sm:right-6 z-50 flex justify-end pointer-events-none px-0">
             <motion.aside
               role="dialog"
               aria-modal="false"
@@ -1099,10 +997,10 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 18, scale: 0.95 }}
               transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-              className={`pointer-events-auto bg-[#F8F8F9] dark:bg-[#17191D] border border-black/[0.12] dark:border-white/20 apex-lit-border rounded-2xl sm:rounded-[24px] flex flex-col overflow-hidden transition-[width,height] duration-200 ${
+              className={`pointer-events-auto bg-[#F8F8F9] dark:bg-[#17191D] border border-black/[0.12] dark:border-white/20 apex-lit-border rounded-2xl sm:rounded-[24px] flex flex-col overflow-hidden max-w-[360px] max-h-[75vh] w-[92vw] ${
                 expanded
-                  ? 'w-full sm:w-[460px] h-[640px] max-h-[88vh]'
-                  : 'w-full sm:w-[390px] h-[560px] max-h-[85vh]'
+                  ? 'h-[580px] sm:w-[360px]'
+                  : 'h-[480px] sm:w-[340px]'
               }`}
             >
               {/* Friendly Dark Header with Apex Orb */}
