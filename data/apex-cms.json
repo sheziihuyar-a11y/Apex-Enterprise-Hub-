@@ -111,7 +111,7 @@
         "en": "We bring reliable physical and local services together with modern digital and AI agency solutions. Whether you need workforce coordination, warehouse assistance, AC maintenance, cleaning, corporate branding, a professional website or intelligent automation, we help you manage it all through one professional partner.",
         "ar": "نجمع بين الخدمات الميدانية والمحلية الموثوقة وحلول الوكالات الرقمية والذكاء الاصطناعي الحديثة. سواء كنت بحاجة إلى تنسيق القوى العاملة أو دعم المستودعات أو صيانة التكييف أو التنظيف أو الهوية المؤسسية أو موقع إلكتروني احترافي أو أتمتة ذكية، نساعدك على إدارة كل ذلك عبر شريك واحد محترف."
       },
-      "imageUrl": "/src/assets/images/apex_about_leadership_hub_1796757235848.jpg",
+      "imageUrl": "/src/assets/images/apex_about_matched_1797019263500.jpg",
       "pillars": [
         {
           "number": "01",
@@ -811,8 +811,8 @@
             "ar": "نموذج الأزياء الموحدة والطباعة المؤسسية"
           },
           "subtitle": {
-            "en": "Branding & Print · Editable Showcase",
-            "ar": "الهوية والطباعة · نموذج قابل للتحديث"
+            "en": "Branding & Print",
+            "ar": "الهوية والطباعة"
           },
           "description": {
             "en": "Reserved showcase slot for branded staff polos, embroidered workwear, and corporate stationery packages.",
@@ -830,8 +830,8 @@
             "ar": "نموذج المواقع المؤسسية ثنائية اللغة"
           },
           "subtitle": {
-            "en": "Web & Digital · Editable Showcase",
-            "ar": "المواقع والرقمنة · نموذج قابل للتحديث"
+            "en": "Web & Digital",
+            "ar": "المواقع والرقمنة"
           },
           "description": {
             "en": "Reserved showcase slot for responsive EN/AR business websites, conversion landing pages, and AI assistant integrations.",
@@ -849,8 +849,8 @@
             "ar": "نموذج عمليات المستودعات والقوى العاملة"
           },
           "subtitle": {
-            "en": "Operations · Editable Showcase",
-            "ar": "العمليات الميدانية · نموذج قابل للتحديث"
+            "en": "Operations",
+            "ar": "العمليات الميدانية"
           },
           "description": {
             "en": "Reserved showcase slot for warehouse inventory handling, dispatch staging, and coordinated relocation projects.",
@@ -868,8 +868,8 @@
             "ar": "نموذج صيانة التكييف والمرافق"
           },
           "subtitle": {
-            "en": "Facility & Cleaning · Editable Showcase",
-            "ar": "المرافق والتنظيف · نموذج قابل للتحديث"
+            "en": "Facility & Cleaning",
+            "ar": "المرافق والتنظيف"
           },
           "description": {
             "en": "Reserved showcase slot for split & central AC servicing, coil restoration, and deep cleaning field work.",
@@ -887,8 +887,8 @@
             "ar": "نموذج تصميم الشعار ودليل الهوية"
           },
           "subtitle": {
-            "en": "Branding & Print · Editable Showcase",
-            "ar": "الهوية والطباعة · نموذج قابل للتحديث"
+            "en": "Branding & Print",
+            "ar": "الهوية والطباعة"
           },
           "description": {
             "en": "Reserved showcase slot for custom logomarks, typography systems, packaging, and social branding assets.",
@@ -906,8 +906,8 @@
             "ar": "نموذج الفيديو الترويجي والتصميم الإبداعي"
           },
           "subtitle": {
-            "en": "Creative Media · Editable Showcase",
-            "ar": "الإنتاج الإبداعي · نموذج قابل للتحديث"
+            "en": "Creative Media",
+            "ar": "الإنتاج الإبداعي"
           },
           "description": {
             "en": "Reserved showcase slot for edited promotional videos, digital posters, brochures, and campaign visuals.",
