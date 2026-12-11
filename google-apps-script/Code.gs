@@ -12,7 +12,7 @@
  *    and set VITE_GOOGLE_APPS_SCRIPT_URL in Cloudflare Pages (or paste it in Admin Settings).
  */
 
-var RECIPIENT_EMAIL = 'apexenterprisehub@gmail.com';
+var RECIPIENT_EMAIL = 'info@apexenterprisehub.com';
 var DRIVE_CV_FOLDER_NAME = 'Apex Enterprise Hub - Candidate CVs';
 var SPREADSHEET_NAME = 'Apex Enterprise Hub - Submissions';
 

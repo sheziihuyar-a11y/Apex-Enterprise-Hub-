@@ -150,7 +150,7 @@ test('sanitizeSafeUrl blocks dangerous schemes and preserves safe URLs', () => {
   assert.equal(sanitizeSafeUrl('//evil.example.com/script.js'), '');
   assert.equal(sanitizeSafeUrl('https://apexenterprisehub.om'), 'https://apexenterprisehub.om');
   assert.equal(sanitizeSafeUrl('/uploads/logo.png'), '/uploads/logo.png');
-  assert.equal(sanitizeSafeUrl('mailto:apexenterprisehub@gmail.com'), 'mailto:apexenterprisehub@gmail.com');
+  assert.equal(sanitizeSafeUrl('mailto:info@apexenterprisehub.com'), 'mailto:info@apexenterprisehub.com');
   assert.equal(sanitizeSafeUrl('#contact'), '#contact');
 });
 

@@ -46,8 +46,8 @@ const METHOD_AR_LABELS: Record<string, string> = {
   WhatsApp: 'واتساب',
 };
 
-const WHATSAPP_COORDINATION_NUMBER = '96899870750';
-const COORDINATION_EMAIL = 'apexenterprisehub@gmail.com';
+const WHATSAPP_COORDINATION_NUMBER = '96898707130';
+const COORDINATION_EMAIL = 'info@apexenterprisehub.com';
 
 function formatInquiryMessage(
   data: {
@@ -144,7 +144,7 @@ const DirectCoordinationDesk: React.FC<{
               dir="ltr"
               className="text-sm font-semibold text-white hover:text-[#E51E26] transition-colors inline-block"
             >
-              +968 9987 0750
+              +96898707130
             </a>
           </div>
         </div>
@@ -162,7 +162,7 @@ const DirectCoordinationDesk: React.FC<{
               dir="ltr"
               className="text-sm font-semibold text-white hover:text-[#E51E26] transition-colors inline-block"
             >
-              +968 9987 0750
+              +96898707130
             </a>
           </div>
         </div>

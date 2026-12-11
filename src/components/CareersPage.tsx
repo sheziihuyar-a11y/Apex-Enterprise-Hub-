@@ -34,8 +34,8 @@ import {
   validateJobApplicationInput,
 } from '../lib/validation';
 
-const WHATSAPP_COORDINATION_NUMBER = '96899870750';
-const COORDINATION_EMAIL = 'apexenterprisehub@gmail.com';
+const WHATSAPP_COORDINATION_NUMBER = '96898707130';
+const COORDINATION_EMAIL = 'info@apexenterprisehub.com';
 
 function formatJobApplicationMessage(
   data: {

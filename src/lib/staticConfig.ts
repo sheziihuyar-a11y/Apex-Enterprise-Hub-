@@ -72,7 +72,7 @@ export function saveCustomAppsScriptUrl(rawUrl: string): boolean {
 }
 
 export function getConfiguredGeminiApiKey(): string {
-  const fromEnv = (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+  const fromEnv = (getDefaultViteEnv().VITE_GEMINI_API_KEY || '').trim();
   if (fromEnv) return fromEnv;
   if (typeof window === 'undefined' || !window.localStorage) return '';
   return (window.localStorage.getItem(GEMINI_API_STORAGE_KEY) || '').trim();

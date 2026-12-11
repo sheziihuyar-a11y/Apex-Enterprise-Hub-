@@ -365,6 +365,7 @@ export default function App() {
           isOpen={isConciergeOpen}
           onOpenChange={setIsConciergeOpen}
           onSelectRecommendedService={handleSelectRecommendedService}
+          onOpenCareers={handleOpenCareers}
         />
       </div>
     </MotionConfig>

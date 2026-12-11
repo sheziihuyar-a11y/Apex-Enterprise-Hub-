@@ -13,7 +13,7 @@ import {
   PenTool,
   Film,
   Bot,
-  Mic,
+  MessageSquare,
 } from 'lucide-react';
 import type { Language, ServiceItem, SiteContent } from '../types/cms';
 import { ServiceVisual } from './ServiceVisual';
@@ -268,8 +268,8 @@ const ServicesSectionComponent: React.FC<ServicesSectionProps> = ({
                   onClick={onOpenConcierge}
                   className="group inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1E2128] hover:bg-[#E51E26] border border-white/20 hover:border-[#E51E26] backdrop-blur-xl rounded-2xl apex-lit-border transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
                 >
-                  <Mic className="w-4 h-4 text-[#E51E26] group-hover:text-white transition-colors" aria-hidden="true" />
-                  <span>{language === 'en' ? 'Apex Assistant (Text & Voice)' : 'مساعد أبيكس (نص وصوت)'}</span>
+                  <MessageSquare className="w-4 h-4 text-[#E51E26] group-hover:text-white transition-colors" aria-hidden="true" />
+                  <span>{language === 'en' ? 'Chat with Apex Assistant' : 'دردش مع مساعد أبيكس'}</span>
                 </motion.button>
               </div>
             </div>

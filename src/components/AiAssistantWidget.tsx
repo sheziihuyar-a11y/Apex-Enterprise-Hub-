@@ -1,983 +1,317 @@
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
-  CalendarCheck,
-  CheckCircle2,
-  Globe,
-  HelpCircle,
-  Maximize2,
-  MessageSquare,
-  Mic,
-  MicOff,
-  Minimize2,
-  PhoneOff,
+  Briefcase,
+  Mail,
+  MessageCircle,
   RotateCcw,
   Send,
   X,
 } from 'lucide-react';
-import { GoogleGenAI } from '@google/genai';
 import type { Language } from '../types/cms';
 import type { ResolvedTheme } from '../lib/theme';
 import { ApexAssistantOrb } from './ApexAssistantOrb';
-import type { VoiceCoreState } from './VoiceCore3DCanvas';
-import { ALLOWED_SERVICE_CATEGORIES } from '../lib/validation';
-import { wsApiUrl } from '../lib/apiBase';
 import {
-  ASSISTANT_FAQ_ITEMS,
-  getContextualFollowUps,
-  type AssistantFaqItem,
-} from '../lib/assistantFaq';
-import {
-  TRANSLATION_TARGET_LANGUAGES,
-  computeRmsLevel,
-  downsampleTo16k,
-  float32ToPcm16Base64,
-  inferRecommendedServiceFromText,
-  pcm16Base64ToFloat32,
-  type VoiceMode,
-} from '../lib/voiceUtils';
-
-const LazyVoiceCore3DCanvas = lazy(() => import('./VoiceCore3DCanvas'));
+  APEX_EMAIL,
+  APEX_EMAIL_MAILTO,
+  APEX_WHATSAPP_NUMBER,
+  APEX_WHATSAPP_URL,
+  QUICK_PROMPT_CHIPS,
+  sendApexChatRequest,
+  type AssistantActionButton,
+  type ChatTurnMessage,
+} from '../lib/apexAssistant';
 
 interface AiAssistantWidgetProps {
   language: Language;
   resolvedTheme?: ResolvedTheme;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  onSelectRecommendedService: (serviceOption: string) => void;
+  onSelectRecommendedService?: (serviceOption: string) => void;
+  onOpenCareers?: () => void;
 }
 
-type AssistantTab = 'text' | 'voice' | 'translate';
+const GPU_EASE = [0.22, 1, 0.36, 1] as const;
 
-interface BookedDealSummary {
-  id: string;
-  fullName: string;
-  phone: string;
-  serviceCategory: string;
-  dealSummary?: string;
-  whatsappLink?: string;
+function createMsgId(prefix: 'u' | 'm'): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'model';
-  text: string;
-  badge?: string;
-  recommendedService?: string;
-  followUpSuggestions?: string[];
-  bookingConfirmed?: BookedDealSummary;
-  isStreaming?: boolean;
-}
+/**
+ * Renders lightweight inline bold (**text**) and clickable WhatsApp/Phone/Email tokens safely in React.
+ */
+function renderInlineTokens(line: string): React.ReactNode[] {
+  const tokenRegex =
+    /(\*\*[^*]+\*\*|https:\/\/wa\.me\/96898707130|\+96898707130|info@apexenterprisehub\.com)/g;
+  const parts = line.split(tokenRegex);
 
-interface ChatMessageBubbleProps {
-  msg: ChatMessage;
-  language: Language;
-  streamingText: boolean;
-  onBookDeal: (serviceOption: string) => void;
-  onSelectRecommendation: (serviceOption: string) => void;
-  onSendFollowUp: (prompt: string) => void;
-}
-
-const ChatMessageBubble: React.FC<ChatMessageBubbleProps> = React.memo(
-  ({ msg, language, streamingText, onBookDeal, onSelectRecommendation, onSendFollowUp }) => {
-    const ArrowIcon = language === 'ar' ? ArrowLeft : ArrowRight;
-
-    return (
-      <div
-        className={`flex flex-col ${
-          msg.role === 'user' ? 'items-end' : 'items-start'
-        }`}
-      >
-        <div
-          className={`max-w-[90%] px-3.5 py-2.5 rounded-2xl text-[13px] leading-relaxed ${
-            msg.role === 'user'
-              ? 'bg-[#17191D] dark:bg-[#E51E26] text-white rounded-ee-sm shadow-sm'
-              : 'bg-white dark:bg-[#1D2026] border border-black/[0.08] dark:border-white/[0.14] text-[#17191D] dark:text-[#E5E7EB] rounded-ss-sm shadow-2xs'
-          }`}
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part === APEX_WHATSAPP_URL || part === APEX_WHATSAPP_NUMBER) {
+      return (
+        <a
+          key={idx}
+          href={APEX_WHATSAPP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          dir="ltr"
+          className="underline font-semibold text-[#E51E26] hover:text-[#c8181f] break-all inline-block"
         >
-          {msg.badge && (
-            <span className="inline-block mb-1 text-[10px] font-bold uppercase tracking-wider text-[#E51E26] dark:text-[#FF858B]">
-              {msg.badge}
-            </span>
-          )}
-          <p>
-            {msg.text ||
-              (msg.isStreaming ? (language === 'en' ? 'Typing...' : 'يكتب...') : '')}
+          {part}
+        </a>
+      );
+    }
+    if (part === APEX_EMAIL) {
+      return (
+        <a
+          key={idx}
+          href={APEX_EMAIL_MAILTO}
+          dir="ltr"
+          className="underline font-semibold text-[#E51E26] hover:text-[#c8181f] break-all inline-block"
+        >
+          {part}
+        </a>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function FormattedReplyText({ text }: { text: string }) {
+  const lines = text.split(/\r?\n/);
+
+  return (
+    <div className="space-y-1.5 break-words">
+      {lines.map((rawLine, index) => {
+        const line = rawLine.trim();
+        if (!line) {
+          return <div key={index} className="h-0.5" aria-hidden="true" />;
+        }
+
+        const bulletMatch = line.match(/^([-*•]|\d+\.)\s+(.+)$/);
+        if (bulletMatch) {
+          const marker = bulletMatch[1] === '-' || bulletMatch[1] === '*' ? '•' : bulletMatch[1];
+          return (
+            <div key={index} className="flex items-start gap-1.5 ps-0.5">
+              <span className="text-[#E51E26] font-bold shrink-0 leading-relaxed" aria-hidden="true">
+                {marker}
+              </span>
+              <span className="min-w-0 flex-1 leading-relaxed">
+                {renderInlineTokens(bulletMatch[2])}
+              </span>
+            </div>
+          );
+        }
+
+        return (
+          <p key={index} className="leading-relaxed">
+            {renderInlineTokens(line)}
           </p>
-
-          {msg.role === 'model' && msg.bookingConfirmed && (
-            <div className="mt-2.5 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-500/30 text-xs space-y-1.5">
-              <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {language === 'en' ? 'Deal Booked!' : 'تم تأكيد الحجز!'}
-                </span>
-              </div>
-              <p className="text-[11.5px] text-[#17191D] dark:text-white/85">
-                {msg.bookingConfirmed.fullName} · {msg.bookingConfirmed.phone}
-              </p>
-              <p className="text-[11px] text-[#5A606A] dark:text-white/65">
-                {msg.bookingConfirmed.serviceCategory} · Ref #{msg.bookingConfirmed.id.slice(0, 6).toUpperCase()}
-              </p>
-              {msg.bookingConfirmed.whatsappLink && (
-                <div className="pt-1">
-                  <a
-                    href={msg.bookingConfirmed.whatsappLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-white bg-[#25D366] hover:bg-[#20ba5a] rounded-lg transition-colors cursor-pointer"
-                  >
-                    <MessageSquare className="w-3 h-3" />
-                    <span>{language === 'en' ? 'Confirm on WhatsApp' : 'تأكيد عبر واتساب'}</span>
-                  </a>
-                </div>
-              )}
-            </div>
-          )}
-
-          {msg.role === 'model' && msg.recommendedService && !msg.bookingConfirmed && !msg.isStreaming && (
-            <div className="mt-2.5 pt-2 border-t border-black/[0.06] dark:border-white/10 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onBookDeal(msg.recommendedService || '')}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#E51E26] hover:bg-[#c8181f] text-white text-[11.5px] font-semibold transition-colors cursor-pointer"
-              >
-                <CalendarCheck className="w-3 h-3" />
-                <span>
-                  {language === 'en' ? 'Book This Deal' : 'احجز هذا العرض'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectRecommendation(msg.recommendedService || '')}
-                className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#5A606A] dark:text-white/75 hover:text-[#E51E26] transition-colors cursor-pointer"
-              >
-                <span>
-                  {language === 'en'
-                    ? `Full form (${msg.recommendedService})`
-                    : `النموذج الكامل`}
-                </span>
-                <ArrowIcon className="w-3 h-3" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        {msg.role === 'model' &&
-          !msg.isStreaming &&
-          msg.followUpSuggestions &&
-          msg.followUpSuggestions.length > 0 && (
-            <div className="mt-1.5 flex flex-wrap gap-1.5 max-w-[92%]">
-              {msg.followUpSuggestions.map((sug) => (
-                <button
-                  key={sug}
-                  type="button"
-                  onClick={() => onSendFollowUp(sug)}
-                  disabled={streamingText}
-                  className="px-3 py-1 text-xs font-medium text-[#292D33] dark:text-white/85 bg-white dark:bg-[#1D2026] hover:bg-[#FFF5F5] dark:hover:bg-[#262930] border border-black/[0.08] dark:border-white/[0.14] hover:border-[#E51E26]/50 rounded-xl transition-colors cursor-pointer active:scale-95"
-                >
-                  {sug}
-                </button>
-              ))}
-            </div>
-          )}
-      </div>
-    );
-  },
-);
+        );
+      })}
+    </div>
+  );
+}
 
 const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
   language,
   resolvedTheme = 'light',
   isOpen,
   onOpenChange,
-  onSelectRecommendedService,
+  onOpenCareers,
 }) => {
-  const [activeTab, setActiveTab] = useState<AssistantTab>('text');
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatTurnMessage[]>([]);
   const [input, setInput] = useState('');
-  const [streamingText, setStreamingText] = useState(false);
-  const [errorMsg, setErrorMsg] = useState('');
-  const [expanded, setExpanded] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  // Quick Q&A drawer and inline Customer Deal Booking state
-  const [showAllFaqs, setShowAllFaqs] = useState(false);
-  const [showBookingSheet, setShowBookingSheet] = useState(false);
-  const [bookName, setBookName] = useState('');
-  const [bookPhone, setBookPhone] = useState('');
-  const [bookService, setBookService] = useState<string>(ALLOWED_SERVICE_CATEGORIES[0]);
-  const [bookDetails, setBookDetails] = useState('');
-  const [bookingSubmitting, setBookingSubmitting] = useState(false);
-  const [bookingFormError, setBookingFormError] = useState('');
+  const isLoadingRef = useRef(false);
+  const messagesRef = useRef<ChatTurnMessage[]>([]);
+  const feedEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const voiceName = 'Zephyr';
-  const [targetLang, setTargetLang] = useState<string>(language === 'ar' ? 'en' : 'ar');
-  const [voiceStatus, setVoiceStatus] = useState<'idle' | 'connecting' | 'live'>('idle');
-  const [isMicMuted, setIsMicMuted] = useState(false);
-  const [coreState, setCoreState] = useState<VoiceCoreState>('idle');
-
-  // Audio amplitude kept in ref so 60fps 3D reactivity triggers ZERO React re-renders
-  const audioLevelRef = useRef<number>(0);
-  const feedRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Live audio / WebSocket refs
-  const wsRef = useRef<WebSocket | null>(null);
-  const inputAudioCtxRef = useRef<AudioContext | null>(null);
-  const outputAudioCtxRef = useRef<AudioContext | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const processorRef = useRef<ScriptProcessorNode | null>(null);
-  const sourceNodeRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const nextStartTimeRef = useRef<number>(0);
-  const activeOutputSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
-  const isMutedRef = useRef<boolean>(false);
-  const activeVoiceModeRef = useRef<VoiceMode>('concierge');
-  const speakingTimerRef = useRef<number>(0);
-
-  const activeInputMsgIdRef = useRef<string | null>(null);
-  const activeOutputMsgIdRef = useRef<string | null>(null);
+  messagesRef.current = messages;
 
   const ArrowIcon = language === 'ar' ? ArrowLeft : ArrowRight;
 
+  // Auto-scroll smoothly when messages update
   useEffect(() => {
-    isMutedRef.current = isMicMuted;
-  }, [isMicMuted]);
-
-  useEffect(() => {
-    activeVoiceModeRef.current = activeTab === 'translate' ? 'translate' : 'concierge';
-  }, [activeTab]);
-
-  useEffect(() => {
-    if (!feedRef.current) return;
-    if (messages.length === 0 && showBookingSheet) {
-      feedRef.current.scrollTop = 0;
-    } else {
-      feedRef.current.scrollTop = feedRef.current.scrollHeight;
-    }
-  }, [messages.length, streamingText, voiceStatus, activeTab, showBookingSheet]);
-
-  const clearAudioQueue = useCallback(() => {
-    activeOutputSourcesRef.current.forEach((src) => {
-      try {
-        src.stop();
-        src.disconnect();
-      } catch {
-        // ignore already stopped
-      }
+    if (!isOpen) return;
+    const id = window.requestAnimationFrame(() => {
+      feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
     });
-    activeOutputSourcesRef.current.clear();
-    if (outputAudioCtxRef.current) {
-      nextStartTimeRef.current = outputAudioCtxRef.current.currentTime;
-    } else {
-      nextStartTimeRef.current = 0;
-    }
-  }, []);
+    return () => window.cancelAnimationFrame(id);
+  }, [messages, isLoading, isOpen]);
 
-  const stopVoiceSession = useCallback(() => {
-    window.clearTimeout(speakingTimerRef.current);
-
-    if (processorRef.current) {
-      try {
-        processorRef.current.disconnect();
-        processorRef.current.onaudioprocess = null;
-      } catch {
-        // ignore
-      }
-      processorRef.current = null;
-    }
-
-    if (sourceNodeRef.current) {
-      try {
-        sourceNodeRef.current.disconnect();
-      } catch {
-        // ignore
-      }
-      sourceNodeRef.current = null;
-    }
-
-    if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
-      mediaStreamRef.current = null;
-    }
-
-    clearAudioQueue();
-
-    if (inputAudioCtxRef.current) {
-      inputAudioCtxRef.current.close().catch(() => {});
-      inputAudioCtxRef.current = null;
-    }
-    if (outputAudioCtxRef.current) {
-      outputAudioCtxRef.current.close().catch(() => {});
-      outputAudioCtxRef.current = null;
-    }
-
-    if (wsRef.current) {
-      try {
-        wsRef.current.close();
-      } catch {
-        // ignore
-      }
-      wsRef.current = null;
-    }
-
-    activeInputMsgIdRef.current = null;
-    activeOutputMsgIdRef.current = null;
-    audioLevelRef.current = 0;
-    setVoiceStatus('idle');
-    setIsMicMuted(false);
-    setCoreState('idle');
-  }, [clearAudioQueue]);
-
+  // Focus input smoothly and listen for Escape key when open
   useEffect(() => {
-    if (!isOpen) {
-      stopVoiceSession();
-      return;
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onOpenChange(false);
+    if (!isOpen) return;
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+    }, 150);
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onOpenChange(false);
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onOpenChange, stopVoiceSession]);
-
-  useEffect(() => {
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
-      stopVoiceSession();
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [stopVoiceSession]);
-
-  const scheduleOutputAudioChunk = useCallback((base64Pcm: string) => {
-    const outCtx = outputAudioCtxRef.current;
-    if (!outCtx) return;
-
-    const float32 = pcm16Base64ToFloat32(base64Pcm);
-    if (float32.length === 0) return;
-
-    const rms = computeRmsLevel(float32);
-    audioLevelRef.current = Math.max(rms, 0.22);
-    setCoreState((prev) => {
-      const target = activeVoiceModeRef.current === 'translate' ? 'translating' : 'speaking';
-      return prev === target ? prev : target;
-    });
-    window.clearTimeout(speakingTimerRef.current);
-
-    const audioBuffer = outCtx.createBuffer(1, float32.length, 24000);
-    audioBuffer.getChannelData(0).set(float32);
-
-    const source = outCtx.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(outCtx.destination);
-
-    const now = outCtx.currentTime;
-    const startAt = Math.max(now + 0.01, nextStartTimeRef.current);
-    nextStartTimeRef.current = startAt + audioBuffer.duration;
-
-    activeOutputSourcesRef.current.add(source);
-    source.onended = () => {
-      activeOutputSourcesRef.current.delete(source);
-      if (activeOutputSourcesRef.current.size === 0) {
-        setCoreState(activeVoiceModeRef.current === 'translate' ? 'translating' : 'listening');
-        audioLevelRef.current = 0.06;
-      }
-    };
-
-    source.start(startAt);
-  }, []);
-
-  const appendLiveTranscript = useCallback(
-    (role: 'user' | 'model', deltaText: string, modeUsed: VoiceMode) => {
-      const clean = deltaText;
-      if (!clean) return;
-
-      if (role === 'user') {
-        activeOutputMsgIdRef.current = null;
-        const targetId = activeInputMsgIdRef.current;
-        if (targetId) {
-          setMessages((prev) =>
-            prev.map((m) => (m.id === targetId ? { ...m, text: `${m.text}${clean}` } : m)),
-          );
-        } else {
-          const id = `lv-u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          activeInputMsgIdRef.current = id;
-          setMessages((prev) => [
-            ...prev,
-            {
-              id,
-              role: 'user',
-              text: clean.trimStart(),
-              badge:
-                modeUsed === 'translate'
-                  ? language === 'ar'
-                    ? 'كلامك'
-                    : 'You'
-                  : undefined,
-            },
-          ]);
-        }
-      } else {
-        activeInputMsgIdRef.current = null;
-        const targetId = activeOutputMsgIdRef.current;
-        if (targetId) {
-          setMessages((prev) =>
-            prev.map((m) => {
-              if (m.id !== targetId) return m;
-              const updatedText = `${m.text}${clean}`;
-              return {
-                ...m,
-                text: updatedText,
-                recommendedService:
-                  modeUsed === 'concierge'
-                    ? inferRecommendedServiceFromText(updatedText)
-                    : '',
-              };
-            }),
-          );
-        } else {
-          const id = `lv-m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-          activeOutputMsgIdRef.current = id;
-          setMessages((prev) => [
-            ...prev,
-            {
-              id,
-              role: 'model',
-              text: clean.trimStart(),
-              badge:
-                modeUsed === 'translate'
-                  ? language === 'ar'
-                    ? 'الترجمة'
-                    : 'Translated'
-                  : language === 'ar'
-                    ? 'أبيكس'
-                    : 'Apex',
-              recommendedService:
-                modeUsed === 'concierge' ? inferRecommendedServiceFromText(clean) : '',
-            },
-          ]);
-        }
-      }
-    },
-    [language],
-  );
-
-  const startVoiceSession = useCallback(
-    async (overrideTab?: 'voice' | 'translate') => {
-      const modeToUse: VoiceMode =
-        (overrideTab || activeTab) === 'translate' ? 'translate' : 'concierge';
-
-      if (voiceStatus !== 'idle') {
-        stopVoiceSession();
-        return;
-      }
-
-      setErrorMsg('');
-      setVoiceStatus('connecting');
-      setCoreState('connecting');
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setErrorMsg(
-          language === 'ar'
-            ? 'الميكروفون غير متاح في هذا المتصفح. يمكنك الكتابة هنا بسهولة.'
-            : 'Microphone is not available here. You can type your message anytime.',
-        );
-        setVoiceStatus('idle');
-        setCoreState('idle');
-        return;
-      }
-
-      let micStream: MediaStream;
-      try {
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-          },
-        });
-      } catch {
-        setErrorMsg(
-          language === 'ar'
-            ? 'يرجى السماح بالميكروفون للتحدث، أو استخدم الكتابة.'
-            : 'Please allow microphone access to talk, or type below.',
-        );
-        setVoiceStatus('idle');
-        setCoreState('idle');
-        return;
-      }
-
-      try {
-        mediaStreamRef.current = micStream;
-
-        const inputCtx = new AudioContext({ sampleRate: 16000 });
-        const outputCtx = new AudioContext({ sampleRate: 24000 });
-        await inputCtx.resume().catch(() => {});
-        await outputCtx.resume().catch(() => {});
-        inputAudioCtxRef.current = inputCtx;
-        outputAudioCtxRef.current = outputCtx;
-        nextStartTimeRef.current = outputCtx.currentTime;
-
-        const qs = new URLSearchParams({
-          mode: modeToUse,
-          lang: language,
-          targetLang,
-          voice: modeToUse === 'translate' && voiceName === 'Zephyr' ? 'mirror' : voiceName,
-        });
-        const ws = new WebSocket(wsApiUrl(`/api/live-voice?${qs.toString()}`));
-        wsRef.current = ws;
-
-        const source = inputCtx.createMediaStreamSource(micStream);
-        const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-        sourceNodeRef.current = source;
-        processorRef.current = processor;
-
-        source.connect(processor);
-        processor.connect(inputCtx.destination);
-
-        processor.onaudioprocess = (event) => {
-          if (isMutedRef.current) return;
-          const activeWs = wsRef.current;
-          if (!activeWs || activeWs.readyState !== WebSocket.OPEN) return;
-
-          const rawChannel = event.inputBuffer.getChannelData(0);
-          const resampled = downsampleTo16k(rawChannel, inputCtx.sampleRate);
-          const rms = computeRmsLevel(resampled);
-
-          if (activeOutputSourcesRef.current.size === 0) {
-            audioLevelRef.current = rms;
-          }
-
-          const base64Audio = float32ToPcm16Base64(resampled);
-          activeWs.send(JSON.stringify({ type: 'audio', audio: base64Audio }));
-        };
-
-        ws.onmessage = (event) => {
-          try {
-            const msg = JSON.parse(event.data as string) as {
-              type?: string;
-              data?: string;
-              text?: string;
-              message?: string;
-            };
-
-            if (msg.type === 'ready') {
-              setVoiceStatus('live');
-              setCoreState(modeToUse === 'translate' ? 'translating' : 'listening');
-            } else if (msg.type === 'audio' && msg.data) {
-              scheduleOutputAudioChunk(msg.data);
-            } else if (msg.type === 'inputTranscript' && msg.text) {
-              appendLiveTranscript('user', msg.text, modeToUse);
-            } else if (msg.type === 'outputTranscript' && msg.text) {
-              appendLiveTranscript('model', msg.text, modeToUse);
-            } else if (msg.type === 'interrupted') {
-              clearAudioQueue();
-              activeOutputMsgIdRef.current = null;
-              setCoreState(modeToUse === 'translate' ? 'translating' : 'listening');
-            } else if (msg.type === 'turnComplete') {
-              activeInputMsgIdRef.current = null;
-              activeOutputMsgIdRef.current = null;
-            } else if (msg.type === 'error') {
-              setErrorMsg(
-                msg.message ||
-                  (language === 'ar'
-                    ? 'تعذر الاتصال بالصوت حالياً.'
-                    : 'Could not start voice chat right now.'),
-              );
-              stopVoiceSession();
-            } else if (msg.type === 'closed') {
-              stopVoiceSession();
-            }
-          } catch {
-            // Ignore invalid JSON
-          }
-        };
-
-        ws.onerror = () => {
-          setErrorMsg(
-            language === 'ar'
-              ? 'تعذر بدء الصوت الآن. يرجى المحاولة مرة أخرى.'
-              : 'Could not connect voice right now. Please try again.',
-          );
-          stopVoiceSession();
-        };
-
-        ws.onclose = () => {
-          if (wsRef.current === ws) {
-            stopVoiceSession();
-          }
-        };
-      } catch {
-        setErrorMsg(
-          language === 'ar'
-            ? 'تعذر تهيئة الصوت.'
-            : 'Unable to start audio right now.',
-        );
-        stopVoiceSession();
-      }
-    },
-    [
-      activeTab,
-      appendLiveTranscript,
-      clearAudioQueue,
-      language,
-      scheduleOutputAudioChunk,
-      stopVoiceSession,
-      targetLang,
-      voiceName,
-      voiceStatus,
-    ],
-  );
-
-  const messagesRef = useRef(messages);
-  messagesRef.current = messages;
+  }, [isOpen, onOpenChange]);
 
   const sendMessage = useCallback(
     async (rawText: string) => {
       const trimmed = rawText.trim();
-      if (!trimmed || streamingText) return;
+      if (!trimmed || isLoadingRef.current) return;
 
-      setErrorMsg('');
+      isLoadingRef.current = true;
+      setIsLoading(true);
 
-      if (
-        activeTab === 'voice' &&
-        voiceStatus === 'live' &&
-        wsRef.current &&
-        wsRef.current.readyState === WebSocket.OPEN
-      ) {
-        activeInputMsgIdRef.current = null;
-        activeOutputMsgIdRef.current = null;
-        setMessages((prev) => [
-          ...prev,
-          { id: `u-${Date.now()}`, role: 'user', text: trimmed },
-        ]);
-        setInput('');
-        wsRef.current.send(JSON.stringify({ type: 'text', text: trimmed }));
-        return;
-      }
-
-      const userMsg: ChatMessage = {
-        id: `u-${Date.now()}`,
+      const priorHistory = messagesRef.current;
+      const userMessage: ChatTurnMessage = {
+        id: createMsgId('u'),
         role: 'user',
         text: trimmed,
       };
-
-      const historyPayload = messagesRef.current.slice(-8).map((m) => ({
-        role: m.role,
-        text: m.text,
-      }));
-
-      const modelMsgId = `m-${Date.now()}`;
-      setMessages((prev) => [
-        ...prev,
-        userMsg,
-        { id: modelMsgId, role: 'model', text: '', isStreaming: true },
-      ]);
+      setMessages([...priorHistory, userMessage]);
       setInput('');
-      setStreamingText(true);
-      setCoreState('speaking');
-      audioLevelRef.current = 0.28;
 
-      let rafPending = false;
-      let latestBufferedText = '';
+      const apiKey = (import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+      const result = await sendApexChatRequest({
+        history: priorHistory,
+        userText: trimmed,
+        apiKey,
+        uiLanguage: language,
+      });
 
-      const flushStreamText = () => {
-        rafPending = false;
-        const snapshot = latestBufferedText;
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === modelMsgId
-              ? { ...m, text: snapshot, isStreaming: true }
-              : m,
-          ),
-        );
+      const modelMessage: ChatTurnMessage = {
+        id: createMsgId('m'),
+        role: 'model',
+        text: result.text,
+        actions: result.actions,
       };
+      setMessages((prev) => [...prev, modelMessage]);
 
-      try {
-        const apiKey =
-          (import.meta.env.VITE_GEMINI_API_KEY || '').trim() ||
-          (typeof window !== 'undefined' ? localStorage.getItem('apex_gemini_api_key') || '' : '');
-        if (!apiKey) {
-          setMessages((prev) => prev.filter((m) => m.id !== modelMsgId));
-          setErrorMsg(
-            language === 'ar'
-              ? 'يرجى ضبط مفتاح VITE_GEMINI_API_KEY للذكاء الاصطناعي.'
-              : 'Please configure VITE_GEMINI_API_KEY for Apex Assistant.',
-          );
-          setStreamingText(false);
-          return;
-        }
-
-        const aiInstance = new GoogleGenAI({ apiKey });
-        const contents = [
-          ...historyPayload.map((h) => ({ role: h.role, parts: [{ text: h.text }] })),
-          { role: 'user', parts: [{ text: trimmed }] },
-        ];
-
-        const systemInstruction = [
-          'You are Noor, a warm, friendly human coordinator for Apex Enterprise Hub in Oman.',
-          `Respond exclusively in ${language === 'ar' ? 'warm, natural everyday Arabic suited for customers in Oman' : 'warm, friendly, conversational English'}.`,
-          'Write like a real helpful person chatting naturally—friendly, relaxed, clear, and genuine (2 to 4 concise plain-text sentences).',
-        ].join('\n');
-
-        const stream = await aiInstance.models.generateContentStream({
-          model: 'gemini-2.5-flash',
-          contents,
-          config: {
-            systemInstruction,
-          },
-        });
-
-        for await (const chunk of stream) {
-          const delta = chunk.text || '';
-          if (delta) {
-            latestBufferedText += delta;
-            if (!rafPending) {
-              rafPending = true;
-              window.requestAnimationFrame(flushStreamText);
-            }
-          }
-        }
-
-        const finalCopy = latestBufferedText;
-        const recommendedService = inferRecommendedServiceFromText(`${trimmed} ${finalCopy}`);
-        const followUpSuggestions = getContextualFollowUps(recommendedService, language);
-
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === modelMsgId
-              ? {
-                  ...m,
-                  text: finalCopy,
-                  isStreaming: false,
-                  recommendedService,
-                  followUpSuggestions,
-                }
-              : m,
-          ),
-        );
-      } catch (err: unknown) {
-        setMessages((prev) => prev.filter((m) => m.id !== modelMsgId || m.text.length > 0));
-        setErrorMsg(
-          language === 'ar'
-            ? 'تعذر الوصول إلى المساعد الذكي حالياً. يرجى التحقق من مفتاح VITE_GEMINI_API_KEY.'
-            : 'Unable to reach Apex Assistant right now. Please check VITE_GEMINI_API_KEY.',
-        );
-      } finally {
-        setStreamingText(false);
-        if (voiceStatus === 'idle') {
-          setCoreState('idle');
-          audioLevelRef.current = 0;
-        }
-      }
-    },
-    [activeTab, language, streamingText, voiceStatus],
-  );
-
-  const handleTabSwitch = useCallback(
-    (nextTab: AssistantTab) => {
-      if (nextTab === activeTab) return;
-      if (voiceStatus !== 'idle') {
-        stopVoiceSession();
-      }
-      setErrorMsg('');
-      setActiveTab(nextTab);
-      if (nextTab === 'text') {
-        window.setTimeout(() => inputRef.current?.focus(), 80);
-      }
-    },
-    [activeTab, stopVoiceSession, voiceStatus],
-  );
-
-  const handleQuickMicFromText = useCallback(() => {
-    setErrorMsg('');
-    setActiveTab('voice');
-    startVoiceSession('voice');
-  }, [startVoiceSession]);
-
-  const handleSelectRecommendation = useCallback(
-    (serviceOption: string) => {
-      onSelectRecommendedService(serviceOption);
-      onOpenChange(false);
-    },
-    [onOpenChange, onSelectRecommendedService],
-  );
-
-  const openQuickBookDeal = useCallback(
-    (serviceOption?: string) => {
-      if (serviceOption && ALLOWED_SERVICE_CATEGORIES.includes(serviceOption as (typeof ALLOWED_SERVICE_CATEGORIES)[number])) {
-        setBookService(serviceOption);
-      }
-      setBookingFormError('');
-      setActiveTab('text');
-      setShowBookingSheet(true);
-    },
-    [],
-  );
-
-  const handleFaqSelect = useCallback(
-    (item: AssistantFaqItem) => {
-      const qId = `faq-u-${Date.now()}`;
-      const aId = `faq-m-${Date.now() + 1}`;
-      setMessages((prev) => [
-        ...prev,
-        { id: qId, role: 'user', text: item.question[language] },
-        {
-          id: aId,
-          role: 'model',
-          text: item.answer[language],
-          recommendedService:
-            item.serviceCategory === 'Other' ? '' : item.serviceCategory,
-          followUpSuggestions: getContextualFollowUps(item.serviceCategory, language),
-        },
-      ]);
-      setShowAllFaqs(false);
+      isLoadingRef.current = false;
+      setIsLoading(false);
     },
     [language],
   );
 
-  const handleFollowUpAction = useCallback(
-    (prompt: string) => {
-      const lower = prompt.toLowerCase();
-      if (
-        lower.includes('book') ||
-        lower.includes('deal') ||
-        lower.includes('احجز') ||
-        lower.includes('عرض')
-      ) {
-        const inferred = inferRecommendedServiceFromText(prompt);
-        openQuickBookDeal(inferred || undefined);
-        return;
-      }
-      sendMessage(prompt);
-    },
-    [openQuickBookDeal, sendMessage],
-  );
-
-  const handleBookingSubmit = useCallback(
-    async (e: React.FormEvent) => {
+  const handleSubmit = useCallback(
+    (e: React.FormEvent<HTMLFormElement>) => {
       e.preventDefault();
-      if (bookingSubmitting) return;
-      setBookingFormError('');
-      setBookingSubmitting(true);
-
-      if (bookName.trim().length < 2 || bookPhone.trim().length < 6) {
-        setBookingFormError(
-          language === 'ar'
-            ? 'يرجى التحقق من الاسم ورقم الهاتف.'
-            : 'Please check your name, phone, and details.',
-        );
-        setBookingSubmitting(false);
-        return;
-      }
-
-      try {
-        const id = `APEX-${Date.now().toString(36).toUpperCase()}`;
-        const summaryText = bookDetails.trim() || 'Service Request';
-        const isAr = language === 'ar';
-        const waText = isAr
-          ? `📌 طلب حجز عرض — أبيكس إنتربرايز هب\n----------------------------------------\nالاسم: ${bookName.trim()}\nالهاتف: ${bookPhone.trim()}\nالخدمة: ${bookService}\nالتفاصيل: ${summaryText}\nالمرجع: #${id}`
-          : `Deal Booking — Apex Enterprise Hub\n----------------------------------------\nName: ${bookName.trim()}\nPhone: ${bookPhone.trim()}\nService: ${bookService}\nDetails: ${summaryText}\nRef: #${id}`;
-        const whatsappLink = `https://wa.me/96899870750?text=${encodeURIComponent(waText)}`;
-
-        const booked: BookedDealSummary = {
-          id,
-          fullName: bookName.trim(),
-          phone: bookPhone.trim(),
-          serviceCategory: bookService,
-          dealSummary: summaryText,
-          whatsappLink,
-        };
-
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `bk-u-${Date.now()}`,
-            role: 'user',
-            text:
-              language === 'ar'
-                ? `حجز عرض: ${booked.serviceCategory} — ${booked.dealSummary || ''}`
-                : `Book deal: ${booked.serviceCategory} — ${booked.dealSummary || ''}`,
-          },
-          {
-            id: `bk-m-${Date.now() + 1}`,
-            role: 'model',
-            text:
-              language === 'ar'
-                ? `يسعدنا خدمتك يا ${booked.fullName}! تم تسجيل تفاصيل حجز العرض بنجاح. اضغط على زر واتساب أدناه للتأكيد المباشر مع مكتب التنسيق.`
-                : `Got it, ${booked.fullName}! Your deal details are ready. Tap the WhatsApp button below for instant confirmation with our team in Oman.`,
-            bookingConfirmed: booked,
-          },
-        ]);
-
-        setBookName('');
-        setBookPhone('');
-        setBookDetails('');
-        setShowBookingSheet(false);
-      } catch {
-        setBookingFormError(
-          language === 'ar'
-            ? 'حدث خطأ أثناء إعداد الحجز. يرجى المحاولة مرة أخرى.'
-            : 'Unable to prepare booking right now. Please try again.',
-        );
-      } finally {
-        setBookingSubmitting(false);
-      }
+      void sendMessage(input);
     },
-    [bookDetails, bookName, bookPhone, bookService, bookingSubmitting, language],
+    [input, sendMessage],
   );
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    sendMessage(input);
-  };
+  const handleClearChat = useCallback(() => {
+    if (isLoadingRef.current) return;
+    setMessages([]);
+    setInput('');
+    inputRef.current?.focus();
+  }, []);
 
-  const statusText =
-    voiceStatus === 'connecting'
-      ? language === 'ar'
-        ? 'جاري التوصيل...'
-        : 'Connecting...'
-      : voiceStatus === 'live'
-        ? activeTab === 'translate'
-          ? language === 'ar'
-            ? 'الترجمة الفورية نشطة'
-            : 'Translating live'
-          : language === 'ar'
-            ? 'أستمع إليك — تفضل'
-            : 'Listening — go ahead'
-        : language === 'ar'
-          ? 'جاهز للمساعدة'
-          : 'Ready to help';
+  const handleNavigateToCareers = useCallback(() => {
+    onOpenChange(false);
+    if (onOpenCareers) {
+      onOpenCareers();
+      return;
+    }
+    window.location.hash = '#careers';
+  }, [onOpenCareers, onOpenChange]);
+
+  const renderActionButton = (action: AssistantActionButton) => {
+    if (action.type === 'careers') {
+      return (
+        <button
+          key={action.id}
+          type="button"
+          onClick={handleNavigateToCareers}
+          data-testid="assistant-action-careers"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E51E26] hover:bg-[#c8181f] text-white text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+        >
+          <Briefcase className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span className="!text-white">{action.label}</span>
+          <ArrowIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
+        </button>
+      );
+    }
+
+    if (action.type === 'whatsapp' && action.href) {
+      return (
+        <a
+          key={action.id}
+          href={action.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="assistant-action-whatsapp"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#17191D] dark:bg-white/15 hover:bg-[#E51E26] text-white text-[11.5px] font-semibold transition-colors whitespace-nowrap"
+        >
+          <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span className="!text-white">{action.label}</span>
+        </a>
+      );
+    }
+
+    if (action.type === 'email' && action.href) {
+      return (
+        <a
+          key={action.id}
+          href={action.href}
+          data-testid="assistant-action-email"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.1] dark:border-white/[0.14] text-[#17191D] dark:text-white hover:border-[#E51E26]/60 text-[11.5px] font-semibold transition-colors whitespace-nowrap"
+        >
+          <Mail className="w-3.5 h-3.5 text-[#E51E26] shrink-0" aria-hidden="true" />
+          <span>{action.label}</span>
+        </a>
+      );
+    }
+
+    return null;
+  };
 
   return (
     <>
-      {/* Short Compact Liquid Glass Bar Dock */}
+      {/* Compact Bottom-Center Floating Launcher */}
       <AnimatePresence>
         {!isOpen && (
-          <div className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 flex justify-end pointer-events-none px-0">
+          <div className="fixed bottom-4 sm:bottom-6 inset-x-0 z-40 flex justify-center pointer-events-none px-4">
             <motion.button
               type="button"
-              initial={{ opacity: 0, y: 14, scale: 0.96 }}
+              initial={{ opacity: 0, y: 12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.96 }}
+              exit={{ opacity: 0, y: 10, scale: 0.96 }}
               whileHover={{ y: -2 }}
               whileTap={{ scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+              transition={{ duration: 0.2, ease: GPU_EASE }}
               onClick={() => onOpenChange(true)}
-              aria-label={language === 'en' ? 'Open Apex Assistant' : 'فتح مساعد أبيكس'}
+              aria-label={language === 'ar' ? 'فتح مساعد أبيكس' : 'Open Apex Assistant'}
               data-theme-mode={resolvedTheme}
               data-testid="apex-assistant-launcher"
-              className="pointer-events-auto relative group w-auto h-11 px-3 rounded-2xl bg-white/90 dark:bg-[#17191D]/95 backdrop-blur-md text-[#17191D] dark:text-white border border-black/[0.12] dark:border-white/20 apex-lit-border flex items-center gap-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
+              className="pointer-events-auto group h-11 px-3 rounded-2xl bg-white/95 dark:bg-[#17191D]/95 backdrop-blur-md text-[#17191D] dark:text-white border border-black/[0.12] dark:border-white/20 apex-lit-border flex items-center gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
             >
               <span className="inline-flex items-center gap-2 min-w-0">
                 <ApexAssistantOrb size="sm" animated />
                 <span className="text-[13px] font-bold tracking-tight whitespace-nowrap">
-                  {language === 'en' ? 'Apex Assistant' : 'مساعد أبيكس'}
+                  {language === 'ar' ? 'مساعد أبيكس' : 'Apex Assistant'}
                 </span>
               </span>
 
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#E51E26] group-hover:bg-[#c8181f] text-white text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap">
-                <span>{language === 'en' ? 'Ask' : 'اسأل'}</span>
+                <span className="!text-white">{language === 'ar' ? 'اسأل' : 'Ask'}</span>
                 <ArrowIcon className="w-3 h-3" aria-hidden="true" />
               </span>
             </motion.button>
@@ -985,526 +319,209 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Clean, Friendly & Simple Assistant Panel */}
+      {/* Centered Chat-Only Modal with Dark Blurred Backdrop */}
       <AnimatePresence>
         {isOpen && (
-          <div className="fixed bottom-20 sm:bottom-24 right-4 sm:right-6 z-50 flex justify-end pointer-events-none px-0">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
+            onClick={() => onOpenChange(false)}
+            data-testid="apex-assistant-backdrop"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm will-change-[opacity]"
+          >
             <motion.aside
               role="dialog"
-              aria-modal="false"
-              aria-label={language === 'en' ? 'Apex Assistant' : 'مساعد أبيكس'}
+              aria-modal="true"
+              aria-label="Apex Assistant • Oman"
               data-testid="apex-assistant-dialog"
-              initial={{ opacity: 0, y: 22, scale: 0.94 }}
+              onClick={(e) => e.stopPropagation()}
+              initial={{ opacity: 0, y: 14, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 18, scale: 0.95 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-              className={`pointer-events-auto bg-[#F8F8F9] dark:bg-[#17191D] border border-black/[0.12] dark:border-white/20 apex-lit-border rounded-2xl sm:rounded-[24px] flex flex-col overflow-hidden max-w-[360px] max-h-[75vh] w-[92vw] ${
-                expanded
-                  ? 'h-[580px] sm:w-[360px]'
-                  : 'h-[480px] sm:w-[340px]'
-              }`}
+              exit={{ opacity: 0, y: 10, scale: 0.96 }}
+              transition={{ duration: 0.2, ease: GPU_EASE }}
+              className="w-full max-w-[460px] h-[min(560px,84vh)] max-h-[84vh] bg-[#F8F8F9] dark:bg-[#17191D] border border-black/[0.12] dark:border-white/[0.18] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.45)] rounded-2xl sm:rounded-3xl flex flex-col overflow-hidden will-change-transform"
             >
-              {/* Friendly Dark Header with Apex Orb */}
-              <div className="bg-[#17191D] dark:bg-[#121418] text-white px-3.5 py-2.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2 shrink-0 border-b border-white/[0.1]">
-                <div className="min-w-0" aria-hidden="true" />
-
-                <div className="flex flex-col items-center text-center min-w-0">
-                  <div className="inline-flex items-center gap-2">
-                    <ApexAssistantOrb
-                      size="sm"
-                      darkSurface
-                      animated={voiceStatus === 'live' || streamingText}
-                    />
-                    <h2 className="font-display text-sm font-bold text-white whitespace-nowrap">
-                      {language === 'en' ? 'Apex Assistant' : 'مساعد أبيكس'}
+              {/* Clean Header */}
+              <div className="bg-[#17191D] dark:bg-[#121418] text-white px-4 py-3 flex items-center justify-between gap-2 shrink-0 border-b border-white/[0.1]">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <ApexAssistantOrb size="sm" darkSurface animated={isLoading} />
+                  <div className="min-w-0">
+                    <h2 className="font-display text-sm font-bold !text-white truncate">
+                      Apex Assistant • Oman
                     </h2>
+                    <p className="text-[11px] !text-white/75 truncate">
+                      {isLoading
+                        ? language === 'ar'
+                          ? 'جاري تجهيز الرد...'
+                          : 'Preparing reply...'
+                        : language === 'ar'
+                          ? 'مستشار خدمات الأعمال والوظائف في عُمان'
+                          : 'AI Business & Careers Consultant'}
+                    </p>
                   </div>
-                  <p className="text-[10.5px] text-white/75 truncate max-w-[180px]">
-                    {statusText}
-                  </p>
                 </div>
 
-                <div className="flex items-center justify-end gap-0.5 shrink-0">
-                  {messages.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMessages([]);
-                        setErrorMsg('');
-                        activeInputMsgIdRef.current = null;
-                        activeOutputMsgIdRef.current = null;
-                      }}
-                      aria-label={language === 'en' ? 'Clear chat' : 'محادثة جديدة'}
-                      title={language === 'en' ? 'New chat' : 'محادثة جديدة'}
-                      className="p-1.5 text-white/70 hover:text-white rounded-xl hover:bg-white/10 transition-colors cursor-pointer active:scale-95"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                    </button>
-                  )}
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setExpanded((v) => !v)}
-                    aria-label={
-                      expanded
-                        ? language === 'en'
-                          ? 'Compact size'
-                          : 'تصغير النافذة'
-                        : language === 'en'
-                          ? 'Expand size'
-                          : 'توسيع النافذة'
-                    }
-                    className="hidden sm:inline-flex p-1.5 text-white/70 hover:text-white rounded-xl hover:bg-white/10 transition-colors cursor-pointer active:scale-95"
+                    onClick={handleClearChat}
+                    disabled={isLoading}
+                    aria-label={language === 'ar' ? 'مسح المحادثة' : 'Clear Chat'}
+                    title={language === 'ar' ? 'مسح المحادثة' : 'Clear Chat'}
+                    data-testid="assistant-clear-chat"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium !text-white/90 hover:!text-white rounded-lg hover:bg-white/15 disabled:opacity-45 transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    {expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="!text-white">{language === 'ar' ? 'مسح' : 'Clear'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onOpenChange(false)}
-                    aria-label={language === 'en' ? 'Close assistant' : 'إغلاق المساعد'}
-                    className="p-1.5 text-white/70 hover:text-white rounded-xl hover:bg-white/10 transition-colors cursor-pointer active:scale-95"
+                    aria-label={language === 'ar' ? 'إغلاق المساعد' : 'Close assistant'}
+                    data-testid="assistant-close-btn"
+                    className="p-1.5 !text-white/85 hover:!text-white rounded-lg hover:bg-white/15 transition-colors cursor-pointer"
                   >
-                    <X className="w-4 h-4" />
+                    <X className="w-4 h-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>
 
-              {/* Clean Mode Tabs */}
-              <div className="px-3.5 py-2 bg-[#F5F5F6] dark:bg-[#121418] border-b border-black/[0.08] dark:border-white/[0.1] shrink-0">
-                <div
-                  role="tablist"
-                  aria-label={language === 'en' ? 'Assistant mode' : 'وضع المساعد'}
-                  className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#E7E8EA] dark:bg-[#22252C]"
-                >
-                  {(
-                    [
-                      { key: 'text', icon: MessageSquare, en: 'Chat', ar: 'محادثة' },
-                      { key: 'voice', icon: Mic, en: 'Voice', ar: 'صوت' },
-                      { key: 'translate', icon: Globe, en: 'Translate', ar: 'ترجمة' },
-                    ] as const
-                  ).map((tab) => {
-                    const TabIcon = tab.icon;
-                    const selected = activeTab === tab.key;
-                    return (
-                      <button
-                        key={tab.key}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        onClick={() => handleTabSwitch(tab.key)}
-                        className={`inline-flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer active:scale-95 ${
-                          selected
-                            ? 'bg-[#E51E26] text-white shadow-[0_6px_16px_-4px_rgba(229,30,38,0.5)]'
-                            : 'text-[#374151] dark:text-white/75 hover:text-[#E51E26] dark:hover:text-[#E51E26]'
-                        }`}
-                      >
-                        <TabIcon
-                          className={`w-3.5 h-3.5 ${
-                            selected ? 'text-white' : 'text-[#E51E26]'
-                          }`}
-                          aria-hidden="true"
-                        />
-                        <span>{tab[language]}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Animated 3D Apex Logo Stage & Simple Controls for Voice / Translate */}
-              {(activeTab === 'voice' || activeTab === 'translate') && (
-                <div className="bg-[#121418] border-b border-white/[0.12] shrink-0">
-                  <div className="relative h-40 sm:h-44 bg-[#0B0D11] apex-photo-lit">
-                    <Suspense
-                      fallback={
-                        <div className="w-full h-full flex items-center justify-center">
-                          <ApexAssistantOrb size="lg" darkSurface animated />
-                        </div>
-                      }
-                    >
-                      <LazyVoiceCore3DCanvas
-                        state={coreState}
-                        audioLevelRef={audioLevelRef}
-                      />
-                    </Suspense>
-                  </div>
-
-                  {/* Single Friendly Action Row */}
-                  <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 bg-[#17191D]">
-                    {activeTab === 'translate' ? (
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <label
-                          htmlFor="apex-translate-lang"
-                          className="text-[11px] font-medium text-white/70 whitespace-nowrap"
-                        >
-                          {language === 'en' ? 'To:' : 'إلى:'}
-                        </label>
-                        <select
-                          id="apex-translate-lang"
-                          value={targetLang}
-                          disabled={voiceStatus !== 'idle'}
-                          onChange={(e) => setTargetLang(e.target.value)}
-                          className="flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-xl bg-[#22252C] border border-white/15 text-white disabled:opacity-60 focus:outline-none focus:border-[#E51E26]"
-                        >
-                          {TRANSLATION_TARGET_LANGUAGES.map((l) => (
-                            <option key={l.code} value={l.code}>
-                              {language === 'ar' ? l.labelAr : l.labelEn}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
-                        <span className="text-xs font-medium text-white/85 truncate">
-                          {voiceStatus === 'live'
-                            ? language === 'en'
-                              ? 'Speak naturally — I’m listening'
-                              : 'تحدث بطبيعية، أنا أستمع'
-                            : voiceStatus === 'connecting'
-                              ? language === 'en'
-                                ? 'Starting voice...'
-                                : 'جاري تشغيل الصوت...'
-                              : language === 'en'
-                                ? 'Voice ready'
-                                : 'جاهز للتحدث بالصوت'}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {voiceStatus === 'live' && (
-                        <button
-                          type="button"
-                          onClick={() => setIsMicMuted((m) => !m)}
-                          aria-label={
-                            isMicMuted
-                              ? language === 'en'
-                                ? 'Unmute microphone'
-                                : 'تشغيل الميكروفون'
-                              : language === 'en'
-                                ? 'Mute microphone'
-                                : 'كتم الميكروفون'
-                          }
-                          className={`p-2 rounded-xl border text-xs transition-colors cursor-pointer active:scale-95 ${
-                            isMicMuted
-                              ? 'bg-[#E51E26]/20 border-[#E51E26] text-[#FF858B]'
-                              : 'bg-white/10 border-white/15 text-white hover:bg-white/20'
-                          }`}
-                        >
-                          {isMicMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                        </button>
-                      )}
-
-                      <motion.button
-                        type="button"
-                        whileTap={{ scale: 0.96 }}
-                        onClick={() =>
-                          startVoiceSession(activeTab === 'translate' ? 'translate' : 'voice')
-                        }
-                        className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer shadow-sm whitespace-nowrap ${
-                          voiceStatus === 'idle'
-                            ? 'bg-[#E51E26] hover:bg-[#c8181f] text-white'
-                            : 'bg-white text-[#17191D] hover:bg-[#F1F3F5]'
-                        }`}
-                      >
-                        {voiceStatus === 'idle' ? (
-                          <>
-                            <Mic className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>
-                              {activeTab === 'translate'
-                                ? language === 'en'
-                                  ? 'Translate'
-                                  : 'ابدأ الترجمة'
-                                : language === 'en'
-                                  ? 'Tap to Talk'
-                                  : 'تحدث الآن'}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <PhoneOff className="w-3.5 h-3.5 text-[#E51E26]" aria-hidden="true" />
-                            <span>
-                              {voiceStatus === 'connecting'
-                                ? language === 'en'
-                                  ? 'Cancel'
-                                  : 'إلغاء'
-                                : language === 'en'
-                                  ? 'Stop'
-                                  : 'إنهاء'}
-                            </span>
-                          </>
-                        )}
-                      </motion.button>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Friendly Conversation Feed */}
+              {/* Smooth Internal Scrolling Feed */}
               <div
-                ref={feedRef}
-                className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F5F5F6] dark:bg-[#121418]"
+                data-testid="assistant-message-feed"
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-3.5 bg-[#F5F5F6] dark:bg-[#121418]"
               >
                 {messages.length === 0 ? (
-                  <div className="space-y-3.5">
-                    <div
-                      className={`flex flex-col items-center text-center px-2 ${
-                        activeTab === 'text' ? 'pt-2 pb-1' : 'pt-4 pb-2'
-                      }`}
-                    >
-                      {activeTab === 'text' && (
-                        <div className="mb-2.5">
-                          <ApexAssistantOrb size="lg" animated />
-                        </div>
-                      )}
-                      <h3 className="font-display text-base font-bold text-[#17191D] dark:text-white mb-1">
-                        {activeTab === 'translate'
-                          ? language === 'en'
-                            ? 'Live Translator'
-                            : 'المترجم الفوري'
-                          : activeTab === 'voice'
-                            ? language === 'en'
-                              ? 'Voice Chat'
-                              : 'المحادثة الصوتية'
-                            : language === 'en'
-                              ? 'Hi! I’m Noor from Apex.'
-                              : 'أهلاً بك! أنا نور من أبيكس.'}
+                  <div className="space-y-4 pt-2">
+                    <div className="flex flex-col items-center text-center px-2">
+                      <div className="mb-3">
+                        <ApexAssistantOrb size="lg" animated />
+                      </div>
+                      <h3 className="font-display text-base font-bold text-[#17191D] dark:text-white mb-1.5">
+                        {language === 'ar'
+                          ? 'أهلاً بك في أبيكس إنتربرايز هب'
+                          : 'Welcome to Apex Enterprise Hub'}
                       </h3>
-                      <p className="text-[12.5px] text-[#5A606A] dark:text-white/70 leading-relaxed max-w-[290px]">
-                        {activeTab === 'translate'
-                          ? language === 'en'
-                            ? 'Pick a language above and tap Translate to speak.'
-                            : 'اختر اللغة أعلاه واضغط ابدأ الترجمة للتحدث.'
-                          : activeTab === 'voice'
-                            ? language === 'en'
-                              ? 'Tap above to talk with our Apex voice assistant.'
-                              : 'اضغط أعلاه للتحدث مباشرة مع مساعد أبيكس.'
-                            : language === 'en'
-                              ? 'Chat naturally like texting a coordinator—ask Q&As or book a customer deal right here.'
-                              : 'تحدث معنا بطبيعية—اسأل عن خدماتنا أو احجز عرضاً مباشرة هنا.'}
+                      <p className="text-[12.5px] text-[#5A606A] dark:text-white/70 leading-relaxed max-w-[330px]">
+                        {language === 'ar'
+                          ? 'اسألنا عن الخدمات الميدانية والرقمية في مسقط وبركاء وعُمان، أو اطلب عرض سعر أو التقديم للوظائف.'
+                          : 'Ask about our Physical & Digital/AI services across Muscat, Barka & Oman, request a quote, or explore open jobs.'}
                       </p>
                     </div>
 
-                    {activeTab === 'text' && !showBookingSheet && (
-                      <div className="space-y-2 pt-0.5">
-                        {/* Primary Deal Booking Trigger */}
+                    {/* 4 Quick-Prompt Chips */}
+                    <div
+                      className="grid grid-cols-2 gap-2.5 pt-1"
+                      aria-label={language === 'ar' ? 'مقترحات سريعة' : 'Quick prompts'}
+                    >
+                      {QUICK_PROMPT_CHIPS.map((chip) => (
                         <button
+                          key={chip.id}
                           type="button"
-                          onClick={() => openQuickBookDeal()}
-                          data-testid="assistant-book-deal-btn"
-                          className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-[13px] font-semibold bg-[#E51E26] hover:bg-[#c8181f] text-white rounded-2xl shadow-sm transition-colors cursor-pointer"
+                          disabled={isLoading}
+                          onClick={() => void sendMessage(chip.prompt[language])}
+                          data-testid={`quick-chip-${chip.id}`}
+                          className="text-start px-3.5 py-2.5 text-[12.5px] font-semibold text-[#17191D] dark:text-white bg-white dark:bg-[#1D2026] hover:bg-[#FFF5F5] dark:hover:bg-[#252932] border border-black/[0.08] dark:border-white/[0.14] hover:border-[#E51E26]/60 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                         >
-                          <span className="inline-flex items-center gap-2">
-                            <CalendarCheck className="w-4 h-4 shrink-0" />
-                            <span>
-                              {language === 'en'
-                                ? 'Book a Customer Deal / Quote'
-                                : 'احجز خدمة أو عرض عملاء الآن'}
-                            </span>
-                          </span>
-                          <ArrowIcon className="w-3.5 h-3.5 shrink-0" />
+                          {chip.label[language]}
                         </button>
-
-                        {/* Curated Customer Q&As */}
-                        <div className="pt-1 space-y-1.5">
-                          <div className="flex items-center justify-between px-1">
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#5A606A] dark:text-white/60">
-                              <HelpCircle className="w-3 h-3 text-[#E51E26]" />
-                              <span>{language === 'en' ? 'Quick Q&A' : 'أسئلة وأجوبة'}</span>
-                            </span>
-                            {ASSISTANT_FAQ_ITEMS.length > 3 && (
-                              <button
-                                type="button"
-                                onClick={() => setShowAllFaqs((v) => !v)}
-                                className="text-[11px] font-semibold text-[#E51E26] hover:underline cursor-pointer"
-                              >
-                                {showAllFaqs
-                                  ? language === 'en'
-                                    ? 'Show fewer'
-                                    : 'عرض أقل'
-                                  : language === 'en'
-                                    ? `See all ${ASSISTANT_FAQ_ITEMS.length}`
-                                    : `عرض الكل (${ASSISTANT_FAQ_ITEMS.length})`}
-                              </button>
-                            )}
-                          </div>
-
-                          {(showAllFaqs ? ASSISTANT_FAQ_ITEMS : ASSISTANT_FAQ_ITEMS.slice(0, 3)).map(
-                            (faq) => (
-                              <button
-                                key={faq.id}
-                                type="button"
-                                onClick={() => handleFaqSelect(faq)}
-                                className="w-full text-start px-3.5 py-2.5 text-[12.5px] font-medium text-[#17191D] dark:text-white bg-white dark:bg-[#1D2026] hover:bg-[#FFF5F5] dark:hover:bg-[#262930] border border-black/[0.09] dark:border-white/[0.15] hover:border-[#E51E26]/60 rounded-2xl transition-colors cursor-pointer"
-                              >
-                                {faq.question[language]}
-                              </button>
-                            ),
-                          )}
-                        </div>
-                      </div>
-                    )}
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   messages.map((msg) => (
-                    <ChatMessageBubble
+                    <div
                       key={msg.id}
-                      msg={msg}
-                      language={language}
-                      streamingText={streamingText}
-                      onBookDeal={openQuickBookDeal}
-                      onSelectRecommendation={handleSelectRecommendation}
-                      onSendFollowUp={handleFollowUpAction}
-                    />
+                      className={`flex flex-col ${
+                        msg.role === 'user' ? 'items-end' : 'items-start'
+                      }`}
+                    >
+                      <div
+                        className={`max-w-[90%] px-3.5 py-2.5 rounded-2xl text-[13px] ${
+                          msg.role === 'user'
+                            ? 'bg-[#E51E26] text-white rounded-ee-sm shadow-2xs'
+                            : 'bg-white dark:bg-[#1D2026] border border-black/[0.08] dark:border-white/[0.14] text-[#17191D] dark:text-[#E5E7EB] rounded-ss-sm shadow-2xs space-y-2.5'
+                        }`}
+                      >
+                        {msg.role === 'user' ? (
+                          <p className="leading-relaxed break-words whitespace-pre-wrap">
+                            {msg.text}
+                          </p>
+                        ) : (
+                          <>
+                            <FormattedReplyText text={msg.text} />
+                            {msg.actions && msg.actions.length > 0 && (
+                              <div className="pt-2 border-t border-black/[0.07] dark:border-white/[0.1] flex flex-wrap items-center gap-1.5">
+                                {msg.actions.map((action) => renderActionButton(action))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
                   ))
                 )}
 
-                {showBookingSheet && activeTab === 'text' && (
-                  <form
-                    onSubmit={handleBookingSubmit}
-                    data-testid="assistant-booking-form"
-                    className="p-3.5 rounded-2xl bg-white dark:bg-[#1D2026] border border-[#E51E26]/40 shadow-sm space-y-2.5"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#17191D] dark:text-white">
-                        <CalendarCheck className="w-3.5 h-3.5 text-[#E51E26]" />
-                        <span>
-                          {language === 'en' ? 'Quick Deal Booking' : 'حجز سريع للعملاء'}
-                        </span>
+                {isLoading && (
+                  <div className="flex items-start" aria-live="polite">
+                    <div className="px-3.5 py-2.5 rounded-2xl rounded-ss-sm bg-white dark:bg-[#1D2026] border border-black/[0.08] dark:border-white/[0.14] inline-flex items-center gap-1.5">
+                      <span className="sr-only">
+                        {language === 'ar' ? 'جاري إعداد الرد' : 'Preparing reply'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowBookingSheet(false)}
-                        aria-label={language === 'en' ? 'Close booking form' : 'إغلاق نموذج الحجز'}
-                        className="p-1 text-[#5A606A] dark:text-white/60 hover:text-[#E51E26] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        required
-                        value={bookName}
-                        onChange={(e) => setBookName(e.target.value)}
-                        placeholder={language === 'en' ? 'Your name *' : 'الاسم *'}
-                        className="px-2.5 py-2 text-xs rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.09] dark:border-white/15 text-[#17191D] dark:text-white focus:outline-none focus:border-[#E51E26]"
-                      />
-                      <input
-                        type="tel"
-                        required
-                        value={bookPhone}
-                        onChange={(e) => setBookPhone(e.target.value)}
-                        placeholder={language === 'en' ? 'Phone / WhatsApp *' : 'الهاتف / واتساب *'}
-                        className="px-2.5 py-2 text-xs rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.09] dark:border-white/15 text-[#17191D] dark:text-white focus:outline-none focus:border-[#E51E26]"
-                      />
-                    </div>
-
-                    <select
-                      aria-label={language === 'en' ? 'Service' : 'الخدمة'}
-                      value={bookService}
-                      onChange={(e) => setBookService(e.target.value)}
-                      className="w-full px-2.5 py-2 text-xs rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.09] dark:border-white/15 text-[#17191D] dark:text-white focus:outline-none focus:border-[#E51E26]"
-                    >
-                      {ALLOWED_SERVICE_CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
+                      {[0, 1, 2].map((dot) => (
+                        <motion.span
+                          key={dot}
+                          className="w-1.5 h-1.5 rounded-full bg-[#E51E26]"
+                          animate={{ opacity: [0.3, 1, 0.3], scale: [0.85, 1.1, 0.85] }}
+                          transition={{
+                            duration: 0.9,
+                            repeat: Infinity,
+                            delay: dot * 0.16,
+                            ease: 'easeInOut',
+                          }}
+                        />
                       ))}
-                    </select>
-
-                    <input
-                      type="text"
-                      required
-                      value={bookDetails}
-                      onChange={(e) => setBookDetails(e.target.value)}
-                      placeholder={
-                        language === 'en'
-                          ? 'What do you need & preferred day? *'
-                          : 'تفاصيل العرض والوقت المناسب *'
-                      }
-                      className="w-full px-2.5 py-2 text-xs rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.09] dark:border-white/15 text-[#17191D] dark:text-white focus:outline-none focus:border-[#E51E26]"
-                    />
-
-                    {bookingFormError && (
-                      <p className="text-[11px] text-[#E51E26]">{bookingFormError}</p>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={bookingSubmitting}
-                      className="w-full py-2 rounded-xl bg-[#E51E26] hover:bg-[#c8181f] disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      {bookingSubmitting
-                        ? language === 'en'
-                          ? 'Confirming...'
-                          : 'جاري التأكيد...'
-                        : language === 'en'
-                          ? 'Confirm Deal Booking'
-                          : 'تأكيد الحجز الآن'}
-                    </button>
-                  </form>
-                )}
-
-                {errorMsg && (
-                  <div
-                    role="alert"
-                    className="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-500/30 text-xs text-[#991B1B] dark:text-red-200"
-                  >
-                    {errorMsg}
+                    </div>
                   </div>
                 )}
+
+                <div ref={feedEndRef} />
               </div>
 
-              {/* Clean Single-Purpose Input Bar (Chat mode) */}
-              {activeTab === 'text' && (
-                <form
-                  onSubmit={handleSubmit}
-                  className="p-3 bg-white dark:bg-[#17191D] border-t border-black/[0.08] dark:border-white/[0.1] flex items-center gap-2 shrink-0"
+              {/* Clean Chat Input Box with Enter-to-Send */}
+              <form
+                onSubmit={handleSubmit}
+                className="p-3 bg-white dark:bg-[#17191D] border-t border-black/[0.08] dark:border-white/[0.1] flex items-center gap-2 shrink-0"
+              >
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  disabled={isLoading}
+                  placeholder={
+                    language === 'ar'
+                      ? 'اسألني عن خدماتنا'
+                      : 'Ask me about our services'
+                  }
+                  aria-label={language === 'ar' ? 'رسالة لمساعد أبيكس' : 'Message Apex Assistant'}
+                  data-testid="assistant-input"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 text-[13px] rounded-xl border border-[#D4D6D9] dark:border-white/15 bg-[#F5F5F6] dark:bg-[#22252C] focus:bg-white dark:focus:bg-[#282B33] text-[#17191D] dark:text-white placeholder:text-[#777D86] dark:placeholder:text-white/45 focus:outline-none focus:ring-2 focus:ring-[#E51E26] disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={isLoading || !input.trim()}
+                  aria-label={language === 'ar' ? 'إرسال الرسالة' : 'Send message'}
+                  data-testid="assistant-send-btn"
+                  className="w-10 h-10 rounded-xl bg-[#E51E26] hover:bg-[#c8181f] disabled:opacity-45 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
                 >
-                  <button
-                    type="button"
-                    onClick={() => openQuickBookDeal()}
-                    aria-label={language === 'en' ? 'Book a deal' : 'حجز عرض'}
-                    title={language === 'en' ? 'Book a deal' : 'حجز عرض'}
-                    className="w-10 h-10 rounded-2xl border border-black/[0.09] dark:border-white/15 bg-[#F5F5F6] dark:bg-[#22252C] hover:bg-[#FFF5F5] dark:hover:bg-[#E51E26]/20 hover:border-[#E51E26]/55 text-[#E51E26] flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
-                  >
-                    <CalendarCheck className="w-4 h-4" />
-                  </button>
-                  <input
-                    ref={inputRef}
-                    type="text"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder={
-                      language === 'en'
-                        ? 'Chat naturally or ask a question...'
-                        : 'تحدث معنا بطبيعية أو اسألنا...'
-                    }
-                    aria-label={language === 'en' ? 'Message Apex Assistant' : 'رسالة لمساعد أبيكس'}
-                    className="flex-1 px-3.5 py-2.5 text-[13px] rounded-2xl border border-[#D4D6D9] dark:border-white/15 bg-[#F5F5F6] dark:bg-[#22252C] focus:bg-white dark:focus:bg-[#282B33] text-[#17191D] dark:text-white placeholder:text-[#8E929B] dark:placeholder:text-white/45 focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleQuickMicFromText}
-                    aria-label={language === 'en' ? 'Talk by voice' : 'التحدث بالصوت'}
-                    title={language === 'en' ? 'Talk by voice' : 'تحدث بالصوت'}
-                    className="w-10 h-10 rounded-2xl border border-black/[0.09] dark:border-white/15 bg-[#F5F5F6] dark:bg-[#22252C] hover:bg-[#FFF5F5] dark:hover:bg-[#E51E26]/20 hover:border-[#E51E26]/55 text-[#292D33] dark:text-white/85 hover:text-[#E51E26] flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
-                  >
-                    <Mic className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={streamingText || !input.trim()}
-                    aria-label={language === 'en' ? 'Send message' : 'إرسال الرسالة'}
-                    className="w-10 h-10 rounded-2xl bg-[#E51E26] hover:bg-[#c8181f] disabled:opacity-45 text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer active:scale-95"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </form>
-              )}
+                  <Send className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </form>
             </motion.aside>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
     </>

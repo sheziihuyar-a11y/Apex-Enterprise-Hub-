@@ -915,7 +915,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   contactInfo: {
     phone: '+96898707130',
     whatsapp: '+96898707130',
-    email: 'apexenterprisehub@gmail.com',
+    email: 'info@apexenterprisehub.com',
     location: {
       en: 'Oman',
       ar: 'سلطنة عُمان',
@@ -941,8 +941,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     {
       id: 'mail',
       platform: 'Mail',
-      label: 'apexenterprisehub@gmail.com',
-      url: 'mailto:apexenterprisehub@gmail.com',
+      label: 'info@apexenterprisehub.com',
+      url: 'mailto:info@apexenterprisehub.com',
     },
   ],
 };
