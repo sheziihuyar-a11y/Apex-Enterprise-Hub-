@@ -288,7 +288,7 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
       {/* Compact Bottom-Center Floating Launcher */}
       <AnimatePresence>
         {!isOpen && (
-          <div className="fixed bottom-4 sm:bottom-6 inset-x-0 z-40 flex justify-center pointer-events-none px-4">
+          <div className="fixed bottom-3.5 sm:bottom-5 inset-x-0 z-40 flex justify-center pointer-events-none px-4">
             <motion.button
               type="button"
               initial={{ opacity: 0, y: 12, scale: 0.96 }}
@@ -301,18 +301,18 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
               aria-label={language === 'ar' ? 'فتح مساعد أبيكس' : 'Open Apex Assistant'}
               data-theme-mode={resolvedTheme}
               data-testid="apex-assistant-launcher"
-              className="pointer-events-auto group h-11 px-3 rounded-2xl bg-white/95 dark:bg-[#17191D]/95 backdrop-blur-md text-[#17191D] dark:text-white border border-black/[0.12] dark:border-white/20 apex-lit-border flex items-center gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
+              className="pointer-events-auto group h-9 px-2.5 rounded-xl bg-white/95 dark:bg-[#17191D]/95 backdrop-blur-md text-[#17191D] dark:text-white border border-black/[0.12] dark:border-white/20 apex-lit-border flex items-center gap-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
             >
-              <span className="inline-flex items-center gap-2 min-w-0">
-                <ApexAssistantOrb size="sm" animated />
-                <span className="text-[13px] font-bold tracking-tight whitespace-nowrap">
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <ApexAssistantOrb size="xs" animated />
+                <span className="text-[12px] font-semibold tracking-tight whitespace-nowrap">
                   {language === 'ar' ? 'مساعد أبيكس' : 'Apex Assistant'}
                 </span>
               </span>
 
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#E51E26] group-hover:bg-[#c8181f] text-white text-[11px] font-semibold transition-colors shrink-0 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#E51E26] group-hover:bg-[#c8181f] text-white text-[10px] font-semibold transition-colors shrink-0 whitespace-nowrap">
                 <span className="!text-white">{language === 'ar' ? 'اسأل' : 'Ask'}</span>
-                <ArrowIcon className="w-3 h-3" aria-hidden="true" />
+                <ArrowIcon className="w-2.5 h-2.5" aria-hidden="true" />
               </span>
             </motion.button>
           </div>

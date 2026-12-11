@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 
 interface ApexAssistantOrbProps {
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   animated?: boolean;
   darkSurface?: boolean;
   className?: string;
@@ -19,12 +19,15 @@ const ApexAssistantOrbComponent: React.FC<ApexAssistantOrbProps> = ({
       ? 'w-16 h-16 rounded-2xl'
       : size === 'md'
         ? 'w-9 h-9 rounded-xl'
-        : 'w-8 h-8 rounded-xl';
+        : size === 'xs'
+          ? 'w-6 h-6 rounded-lg'
+          : 'w-8 h-8 rounded-xl';
 
-  const frameRadius = size === 'lg' ? 'rounded-2xl' : 'rounded-xl';
-  const innerRadius = size === 'lg' ? 'rounded-[14px]' : 'rounded-[10px]';
+  const frameRadius = size === 'lg' ? 'rounded-2xl' : size === 'xs' ? 'rounded-lg' : 'rounded-xl';
+  const innerRadius =
+    size === 'lg' ? 'rounded-[14px]' : size === 'xs' ? 'rounded-[6px]' : 'rounded-[10px]';
 
-  const svgSize = size === 'lg' ? 30 : size === 'md' ? 18 : 17;
+  const svgSize = size === 'lg' ? 30 : size === 'md' ? 18 : size === 'xs' ? 13 : 17;
 
   return (
     <span
