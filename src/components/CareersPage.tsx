@@ -15,6 +15,7 @@ import {
   Globe,
   MessageSquare,
   ExternalLink,
+  ShieldCheck,
 } from 'lucide-react';
 import type { Language, ServiceCategory, SiteContent } from '../types/cms';
 import {
@@ -27,80 +28,27 @@ import {
   VISA_STATUS_OPTIONS,
 } from '../data/jobOpenings';
 import {
+  INTERNATIONAL_COUNTRY_OPTIONS,
+  OTHER_DESTINATION_VALUE,
+  PASSPORT_STATUS_OPTIONS,
+  formatCareerApplicationLinks,
+  isInternationalDestination,
+  validateInternationalScreeningFields,
+  type PreviousGulfExpChoice,
+} from '../lib/careersScreening';
+import {
+  COUNTRY_DIAL_CODE_OPTIONS,
+  combinePhoneWithCountryCode,
+  getDialCodeOptionByIso,
+  resolveDialCodeByCountryName,
+} from '../data/countryDialCodes';
+import {
   MAX_CV_FILE_BYTES,
   formatFileSize,
   getCvExtension,
   sanitizeCvFileName,
   validateJobApplicationInput,
 } from '../lib/validation';
-
-const WHATSAPP_COORDINATION_NUMBER = '96898707130';
-const COORDINATION_EMAIL = 'info@apexenterprisehub.com';
-
-function formatJobApplicationMessage(
-  data: {
-    fullName: string;
-    phone: string;
-    email: string;
-    position: string;
-    experienceYears: string;
-    currentLocation: string;
-    coverNote: string;
-    nationality?: string;
-    visaStatus?: string;
-    portfolioUrl?: string;
-    cvFileName?: string;
-  },
-  isAr: boolean,
-): { message: string; subject: string } {
-  const subject = isAr
-    ? `طلب توظيف: ${data.fullName} — ${data.position}`
-    : `Job Application: ${data.fullName} — ${data.position}`;
-
-  const message = isAr
-    ? [
-        '📄 طلب توظيف — أبيكس إنتربرايز هب',
-        '----------------------------------------',
-        `الاسم الكامل: ${data.fullName}`,
-        `الوظيفة المطلوبة: ${data.position}`,
-        `سنوات الخبرة: ${data.experienceYears}`,
-        `الموقع الحالي: ${data.currentLocation}`,
-        `رقم الهاتف / واتساب: ${data.phone}`,
-        `البريد الإلكتروني: ${data.email}`,
-        ...(data.nationality ? [`الجنسية: ${data.nationality}`] : []),
-        ...(data.visaStatus ? [`حالة التأشيرة: ${data.visaStatus}`] : []),
-        ...(data.portfolioUrl ? [`رابط معرض الأعمال: ${data.portfolioUrl}`] : []),
-        ...(data.cvFileName ? [`اسم ملف السيرة الذاتية: ${data.cvFileName}`] : []),
-        '',
-        'نبذة عن الخبرات والمؤهلات:',
-        data.coverNote || 'N/A',
-        '',
-        '----------------------------------------',
-        'ملاحظة: يرجى إرفاق السيرة الذاتية (PDF) قبل الإرسال.',
-      ].join('\n')
-    : [
-        'Job Application — Apex Enterprise Hub',
-        '----------------------------------------',
-        `Full Name: ${data.fullName}`,
-        `Position / Role: ${data.position}`,
-        `Years of Experience: ${data.experienceYears}`,
-        `Current Location: ${data.currentLocation}`,
-        `Phone / WhatsApp: ${data.phone}`,
-        `Email: ${data.email}`,
-        ...(data.nationality ? [`Nationality: ${data.nationality}`] : []),
-        ...(data.visaStatus ? [`Visa Status: ${data.visaStatus}`] : []),
-        ...(data.portfolioUrl ? [`Portfolio URL: ${data.portfolioUrl}`] : []),
-        ...(data.cvFileName ? [`CV Filename: ${data.cvFileName}`] : []),
-        '',
-        'Cover Note & Qualifications:',
-        data.coverNote || 'N/A',
-        '',
-        '----------------------------------------',
-        'Note: Please attach your CV/Resume (PDF) before sending.',
-      ].join('\n');
-
-  return { message, subject };
-}
 
 interface CareersPageProps {
   language: Language;
@@ -124,12 +72,18 @@ export const CareersPage: React.FC<CareersPageProps> = ({
   const [divisionFilter, setDivisionFilter] = useState<'all' | ServiceCategory>('all');
   const [dragOver, setDragOver] = useState(false);
 
+  const [applicationTrack, setApplicationTrack] = useState<'oman' | 'international'>('oman');
+  const [targetCountry, setTargetCountry] = useState<string>('Oman');
+  const [customTargetCountry, setCustomTargetCountry] = useState<string>('');
+
   const [fullName, setFullName] = useState('');
   const [nationalityOption, setNationalityOption] = useState<string>(NATIONALITY_OPTIONS[0].value);
   const [customNationality, setCustomNationality] = useState('');
   const [omanPresence, setOmanPresence] = useState<'In Oman' | 'Outside Oman'>('In Oman');
   const [outsideLocation, setOutsideLocation] = useState('');
   const [email, setEmail] = useState('');
+  const [phoneCountryIso, setPhoneCountryIso] = useState<string>('OM');
+  const [phoneCodeManuallyEdited, setPhoneCodeManuallyEdited] = useState<boolean>(false);
   const [phone, setPhone] = useState('');
   const [location, setLocation] = useState(OMAN_LOCATION_OPTIONS[0].value);
   const [visaStatus, setVisaStatus] = useState(VISA_STATUS_OPTIONS[0].value);
@@ -142,14 +96,28 @@ export const CareersPage: React.FC<CareersPageProps> = ({
   const [coverNote, setCoverNote] = useState('');
   const [honeypot, setHoneypot] = useState('');
 
+  // International Candidate Pre-Screening state (active when applicationTrack === 'international')
+  const [currentCountryCity, setCurrentCountryCity] = useState('');
+  const [passportStatus, setPassportStatus] = useState<string>(PASSPORT_STATUS_OPTIONS[0].value);
+  const [tradeRole, setTradeRole] = useState<string>(JOB_OPENINGS[0].title.en);
+  const [verifiedExperienceYears, setVerifiedExperienceYears] = useState<string>(
+    EXPERIENCE_YEAR_OPTIONS[1].value,
+  );
+  const [previousGulfExp, setPreviousGulfExp] = useState<PreviousGulfExpChoice>('No');
+  const [previousGulfDetails, setPreviousGulfDetails] = useState('');
+  const [hasIntroVideoReady, setHasIntroVideoReady] = useState(false);
+  const [understandsVerification, setUnderstandsVerification] = useState(false);
+
   const [cvFileName, setCvFileName] = useState('');
   const [cvFileSize, setCvFileSize] = useState(0);
   const [cvDataUrl, setCvDataUrl] = useState('');
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [serverError, setServerError] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting] = useState(false);
   const [readyRedirect, setReadyRedirect] = useState<{
+    isInternational: boolean;
+    destinationCountry: string;
     whatsappHref: string;
     emailHref: string;
     summary: {
@@ -157,11 +125,91 @@ export const CareersPage: React.FC<CareersPageProps> = ({
       position: string;
       phone: string;
       email: string;
+      currentCountryCity?: string;
+      passportStatus?: string;
+      verifiedExperience?: string;
       cvFileName?: string;
     };
   } | null>(null);
 
+  const isInternational = applicationTrack === 'international';
+  const selectedDialOption = getDialCodeOptionByIso(phoneCountryIso);
+
+  const syncPhoneCodeFromCountry = (countryOrLocation: string, force: boolean = false) => {
+    if (!force && phoneCodeManuallyEdited) return;
+    const matched = resolveDialCodeByCountryName(countryOrLocation);
+    if (matched) {
+      setPhoneCountryIso(matched.iso);
+    }
+  };
+
+  const handleTrackChange = (nextTrack: 'oman' | 'international') => {
+    setApplicationTrack(nextTrack);
+    setReadyRedirect(null);
+    setServerError('');
+    setPhoneCodeManuallyEdited(false);
+    setFieldErrors((prev) => {
+      const next = { ...prev };
+      delete next.customTargetCountry;
+      delete next.currentCountryCity;
+      delete next.passportStatus;
+      delete next.tradeRole;
+      delete next.verifiedExperienceYears;
+      delete next.previousGulfDetails;
+      delete next.hasIntroVideoReady;
+      delete next.understandsVerification;
+      delete next.location;
+      delete next.position;
+      delete next.experienceYears;
+      return next;
+    });
+
+    if (nextTrack === 'oman') {
+      setTargetCountry('Oman');
+      setPhoneCountryIso('OM');
+    } else {
+      const nextIntlCountry = isInternationalDestination(targetCountry)
+        ? targetCountry
+        : INTERNATIONAL_COUNTRY_OPTIONS[0].value;
+      if (!isInternationalDestination(targetCountry)) {
+        setTargetCountry(nextIntlCountry);
+      }
+      syncPhoneCodeFromCountry(
+        nextIntlCountry === OTHER_DESTINATION_VALUE ? customTargetCountry : nextIntlCountry,
+        true,
+      );
+      if (nationalityOption === 'Omani') {
+        setNationalityOption(NATIONALITY_OPTIONS[1].value);
+      }
+      if (!tradeRole.trim()) {
+        setTradeRole(
+          selectedPositionOption === OTHER_ROLE_VALUE
+            ? customPosition.trim()
+            : selectedPositionOption,
+        );
+      }
+      if (!verifiedExperienceYears.trim()) {
+        setVerifiedExperienceYears(experienceYears);
+      }
+    }
+  };
+
+  const handleTargetCountryChange = (nextCountry: string) => {
+    setTargetCountry(nextCountry);
+    setReadyRedirect(null);
+    setPhoneCodeManuallyEdited(false);
+    setFieldErrors((prev) => ({ ...prev, customTargetCountry: '' }));
+    if (nextCountry === OTHER_DESTINATION_VALUE) {
+      syncPhoneCodeFromCountry(customTargetCountry, true);
+    } else {
+      syncPhoneCodeFromCountry(nextCountry, true);
+    }
+  };
+
   const handleResetApplicationForm = () => {
+    setApplicationTrack('oman');
+    setTargetCountry('Oman');
+    setCustomTargetCountry('');
     setFullName('');
     setNationalityOption(NATIONALITY_OPTIONS[0].value);
     setCustomNationality('');
@@ -170,10 +218,20 @@ export const CareersPage: React.FC<CareersPageProps> = ({
     setLocation(OMAN_LOCATION_OPTIONS[0].value);
     setVisaStatus(VISA_STATUS_OPTIONS[0].value);
     setEmail('');
+    setPhoneCountryIso('OM');
+    setPhoneCodeManuallyEdited(false);
     setPhone('');
     setPortfolioUrl('');
     setCoverNote('');
     setCustomPosition('');
+    setCurrentCountryCity('');
+    setPassportStatus(PASSPORT_STATUS_OPTIONS[0].value);
+    setTradeRole(JOB_OPENINGS[0].title.en);
+    setVerifiedExperienceYears(EXPERIENCE_YEAR_OPTIONS[1].value);
+    setPreviousGulfExp('No');
+    setPreviousGulfDetails('');
+    setHasIntroVideoReady(false);
+    setUnderstandsVerification(false);
     handleClearCv();
     renderedAtRef.current = Date.now();
     setReadyRedirect(null);
@@ -194,26 +252,38 @@ export const CareersPage: React.FC<CareersPageProps> = ({
       ? customNationality.trim()
       : nationalityOption;
 
-  const effectiveLocation = omanPresence === 'Outside Oman' ? outsideLocation.trim() : location;
+  const effectiveLocation = isInternational
+    ? currentCountryCity.trim()
+    : omanPresence === 'Outside Oman'
+      ? outsideLocation.trim()
+      : location;
 
   const handleOmanPresenceChange = (nextPresence: 'In Oman' | 'Outside Oman') => {
     setOmanPresence(nextPresence);
     setFieldErrors((prev) => ({ ...prev, omanPresence: '', location: '' }));
     if (nextPresence === 'Outside Oman') {
       setVisaStatus('Requires Employment Visa Sponsorship');
-    } else if (visaStatus === 'Requires Employment Visa Sponsorship') {
-      setVisaStatus(
-        nationalityOption === 'Omani'
-          ? VISA_STATUS_OPTIONS[0].value
-          : VISA_STATUS_OPTIONS[1].value,
-      );
+      if (!phoneCodeManuallyEdited && outsideLocation.trim()) {
+        syncPhoneCodeFromCountry(outsideLocation, true);
+      }
+    } else {
+      setPhoneCodeManuallyEdited(false);
+      setPhoneCountryIso('OM');
+      if (visaStatus === 'Requires Employment Visa Sponsorship') {
+        setVisaStatus(
+          nationalityOption === 'Omani'
+            ? VISA_STATUS_OPTIONS[0].value
+            : VISA_STATUS_OPTIONS[1].value,
+        );
+      }
     }
   };
 
   const handleSelectOpening = (roleTitleEn: string) => {
     setSelectedPositionOption(roleTitleEn);
+    setTradeRole(roleTitleEn);
     setReadyRedirect(null);
-    setFieldErrors((prev) => ({ ...prev, position: '' }));
+    setFieldErrors((prev) => ({ ...prev, position: '', tradeRole: '' }));
     formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -283,16 +353,25 @@ export const CareersPage: React.FC<CareersPageProps> = ({
     e.preventDefault();
     setServerError('');
 
+    const resolvedCountry = isInternational
+      ? isInternationalDestination(targetCountry)
+        ? targetCountry
+        : INTERNATIONAL_COUNTRY_OPTIONS[0].value
+      : 'Oman';
+    const resolvedPosition = isInternational ? tradeRole.trim() : effectivePosition;
+    const resolvedExperience = isInternational ? verifiedExperienceYears.trim() : experienceYears;
+    const fullFormattedPhone = combinePhoneWithCountryCode(selectedDialOption.dialCode, phone);
+
     const payload = {
       fullName,
       nationality: effectiveNationality,
-      omanPresence,
+      omanPresence: isInternational ? 'Outside Oman' : omanPresence,
       email,
-      phone,
+      phone: fullFormattedPhone,
       location: effectiveLocation,
-      visaStatus,
-      position: effectivePosition,
-      experienceYears,
+      visaStatus: isInternational ? 'Requires Employment Visa Sponsorship' : visaStatus,
+      position: resolvedPosition,
+      experienceYears: resolvedExperience,
       portfolioUrl,
       coverNote,
       cvOriginalName: cvFileName,
@@ -303,48 +382,86 @@ export const CareersPage: React.FC<CareersPageProps> = ({
     };
 
     const validation = validateJobApplicationInput(payload);
-    if (!validation.valid) {
-      setFieldErrors(validation.errors);
+    const intlScreeningFields = {
+      targetCountry: resolvedCountry,
+      customTargetCountry,
+      currentCountryCity,
+      passportStatus,
+      tradeRole: resolvedPosition,
+      verifiedExperienceYears: resolvedExperience,
+      previousGulfExp,
+      previousGulfDetails,
+      hasIntroVideoReady,
+      understandsVerification,
+    };
+
+    const screeningErrors = isInternational
+      ? validateInternationalScreeningFields(intlScreeningFields, isAr)
+      : {};
+
+    const combinedErrors: Record<string, string> = {
+      ...validation.errors,
+      ...screeningErrors,
+    };
+    if (isInternational && combinedErrors.location && combinedErrors.currentCountryCity) {
+      delete combinedErrors.location;
+    }
+    if (isInternational && combinedErrors.position && combinedErrors.tradeRole) {
+      delete combinedErrors.position;
+    }
+    if (isInternational && combinedErrors.experienceYears && combinedErrors.verifiedExperienceYears) {
+      delete combinedErrors.experienceYears;
+    }
+
+    if (!validation.valid || Object.keys(screeningErrors).length > 0) {
+      setFieldErrors(combinedErrors);
       if (validation.errors.form) {
         setServerError(validation.errors.form);
+      } else if (isInternational && Object.keys(screeningErrors).length > 0) {
+        setServerError(
+          isAr
+            ? 'يرجى إكمال جميع حقول الفحص المسبق للمرشحين الدوليين قبل الإرسال.'
+            : 'Please complete all required International Candidate Pre-Screening checks before submitting.',
+        );
       }
       return;
     }
 
     setFieldErrors({});
 
-    const { message, subject } = formatJobApplicationMessage(
+    const formatted = formatCareerApplicationLinks(
       {
+        targetCountry: resolvedCountry,
+        customTargetCountry,
         fullName,
-        phone,
+        phone: fullFormattedPhone,
         email,
-        position: effectivePosition,
-        experienceYears,
+        position: resolvedPosition,
+        experienceYears: resolvedExperience,
         currentLocation: effectiveLocation,
         coverNote,
         nationality: effectiveNationality,
-        visaStatus,
+        visaStatus: isInternational ? 'International Work Permit / Visa Sponsorship' : visaStatus,
         portfolioUrl,
         cvFileName,
+        internationalScreening: isInternational ? intlScreeningFields : undefined,
       },
       isAr,
     );
 
-    const whatsappHref = `https://wa.me/${WHATSAPP_COORDINATION_NUMBER}?text=${encodeURIComponent(
-      message,
-    )}`;
-    const emailHref = `mailto:${COORDINATION_EMAIL}?subject=${encodeURIComponent(
-      subject,
-    )}&body=${encodeURIComponent(message)}`;
-
     setReadyRedirect({
-      whatsappHref,
-      emailHref,
+      isInternational: formatted.isInternational,
+      destinationCountry: formatted.destinationCountry,
+      whatsappHref: formatted.whatsappHref,
+      emailHref: formatted.emailHref,
       summary: {
         fullName,
-        position: effectivePosition,
-        phone,
+        position: resolvedPosition,
+        phone: fullFormattedPhone,
         email,
+        currentCountryCity: isInternational ? currentCountryCity.trim() : undefined,
+        passportStatus: isInternational ? passportStatus : undefined,
+        verifiedExperience: isInternational ? resolvedExperience : undefined,
         cvFileName,
       },
     });
@@ -598,6 +715,87 @@ export const CareersPage: React.FC<CareersPageProps> = ({
                   </p>
                 </div>
 
+                {/* Application Track Switcher: 1. Oman Only vs 2. International */}
+                <div className="rounded-2xl p-3 sm:p-4 bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.08] dark:border-white/[0.12] space-y-2.5">
+                  <div
+                    role="tablist"
+                    aria-label={isAr ? 'مسار التقديم الوظيفي' : 'Application Region Track'}
+                    className="grid sm:grid-cols-2 gap-2.5"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={applicationTrack === 'oman'}
+                      data-testid="careers-track-oman"
+                      onClick={() => handleTrackChange('oman')}
+                      className={`flex items-start gap-3 p-3.5 rounded-xl border text-start transition-colors cursor-pointer ${
+                        applicationTrack === 'oman'
+                          ? 'border-[#E51E26] bg-[#E51E26] text-white shadow-[0_8px_20px_-8px_rgba(229,30,38,0.55)]'
+                          : 'border-black/[0.1] dark:border-white/[0.14] bg-white dark:bg-[#14171E] text-[#17191D] dark:text-white hover:border-[#E51E26]/60'
+                      }`}
+                    >
+                      <MapPin
+                        className={`w-4 h-4 mt-0.5 shrink-0 ${
+                          applicationTrack === 'oman' ? 'text-white' : 'text-[#E51E26]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-xs sm:text-sm font-bold leading-snug">
+                          {isAr ? '١. التقديم داخل عُمان فقط' : '1. Oman Only'}
+                        </span>
+                        <span
+                          className={`block text-[11px] mt-0.5 leading-snug ${
+                            applicationTrack === 'oman'
+                              ? 'text-white/90'
+                              : 'text-[#5A606A] dark:text-[#9CA3AF]'
+                          }`}
+                        >
+                          {isAr
+                            ? 'للوظائف داخل سلطنة عُمان فقط'
+                            : 'For roles inside Oman only'}
+                        </span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={applicationTrack === 'international'}
+                      data-testid="careers-track-international"
+                      onClick={() => handleTrackChange('international')}
+                      className={`flex items-start gap-3 p-3.5 rounded-xl border text-start transition-colors cursor-pointer ${
+                        applicationTrack === 'international'
+                          ? 'border-[#E51E26] bg-[#E51E26] text-white shadow-[0_8px_20px_-8px_rgba(229,30,38,0.55)]'
+                          : 'border-black/[0.1] dark:border-white/[0.14] bg-white dark:bg-[#14171E] text-[#17191D] dark:text-white hover:border-[#E51E26]/60'
+                      }`}
+                    >
+                      <Globe
+                        className={`w-4 h-4 mt-0.5 shrink-0 ${
+                          applicationTrack === 'international' ? 'text-white' : 'text-[#E51E26]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-xs sm:text-sm font-bold leading-snug">
+                          {isAr ? '٢. التوظيف الدولي (خارج عُمان)' : '2. International'}
+                        </span>
+                        <span
+                          className={`block text-[11px] mt-0.5 leading-snug ${
+                            applicationTrack === 'international'
+                              ? 'text-white/90'
+                              : 'text-[#5A606A] dark:text-[#9CA3AF]'
+                          }`}
+                        >
+                          {isAr
+                            ? 'الشرق الأوسط، آسيا، أفريقيا والوجهات العالمية'
+                            : 'Middle East, Asia, Africa & Global'}
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
                 {/* Honeypot anti-spam trap */}
                 <div className="hidden" aria-hidden="true">
                   <label htmlFor="job-website-url">Website</label>
@@ -725,224 +923,265 @@ export const CareersPage: React.FC<CareersPageProps> = ({
                     >
                       {isAr ? 'رقم الهاتف / واتساب *' : 'Phone / WhatsApp Number *'}
                     </label>
-                    <input
-                      id="job-phone"
-                      type="tel"
-                      required
-                      dir="ltr"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+968 9XXX XXXX"
-                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
-                    />
+                    <div dir="ltr" className="flex items-stretch gap-2">
+                      <select
+                        id="job-phone-country-code"
+                        data-testid="careers-phone-country-code"
+                        aria-label={isAr ? 'رمز الدولة للهاتف' : 'Country dialing code'}
+                        value={phoneCountryIso}
+                        onChange={(e) => {
+                          setPhoneCountryIso(e.target.value);
+                          setPhoneCodeManuallyEdited(true);
+                          setFieldErrors((prev) => ({ ...prev, phone: '' }));
+                        }}
+                        className="w-[140px] sm:w-[152px] shrink-0 px-2.5 py-2.5 text-sm font-medium rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                      >
+                        {COUNTRY_DIAL_CODE_OPTIONS.map((item) => (
+                          <option key={item.iso} value={item.iso}>
+                            {item.dialCode} · {item.name}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        id="job-phone"
+                        type="tel"
+                        required
+                        dir="ltr"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder={selectedDialOption.placeholder || '9XXX XXXX'}
+                        className="min-w-0 flex-1 px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                      />
+                    </div>
                     {fieldErrors.phone && (
                       <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.phone}</p>
                     )}
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <span className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5">
-                      {isAr
-                        ? 'هل تتواجد حالياً داخل عُمان أم خارج عُمان؟ *'
-                        : 'Are you currently Inside Oman or Outside Oman? *'}
-                    </span>
-                    <div
-                      role="radiogroup"
-                      aria-label={isAr ? 'التواجد داخل أو خارج عُمان' : 'In Oman or Outside Oman'}
-                      className="grid sm:grid-cols-2 gap-3"
-                    >
-                      {OMAN_PRESENCE_OPTIONS.map((opt) => {
-                        const selected = omanPresence === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            onClick={() => handleOmanPresenceChange(opt.value)}
-                            className={`flex items-center gap-3 px-4 py-3 rounded-xl border text-start transition-colors cursor-pointer ${
-                              selected
-                                ? 'border-[#E51E26] bg-[#E51E26]/[0.07] dark:bg-[#E51E26]/[0.14] text-[#17191D] dark:text-white'
-                                : 'border-black/[0.12] dark:border-white/[0.16] bg-[#F8F9FA] dark:bg-[#0D1016] text-[#4B5563] dark:text-[#D1D5DB] hover:border-black/30 dark:hover:border-white/30'
-                            }`}
-                          >
-                            {opt.value === 'In Oman' ? (
-                              <MapPin
-                                className={`w-4 h-4 shrink-0 ${
-                                  selected ? 'text-[#E51E26]' : 'text-[#777D86]'
+                  {!isInternational && (
+                    <>
+                      <div className="sm:col-span-2">
+                        <span className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5">
+                          {isAr
+                            ? 'هل تتواجد حالياً داخل عُمان أم خارج عُمان؟ *'
+                            : 'Are you currently Inside Oman or Outside Oman? *'}
+                        </span>
+                        <div
+                          role="radiogroup"
+                          aria-label={isAr ? 'التواجد داخل أو خارج عُمان' : 'In Oman or Outside Oman'}
+                          className="grid sm:grid-cols-2 gap-3"
+                        >
+                          {OMAN_PRESENCE_OPTIONS.map((opt) => {
+                            const selected = omanPresence === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                onClick={() => handleOmanPresenceChange(opt.value)}
+                                className={`flex items-center gap-3 px-4 py-3 rounded-xl border text-start transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'border-[#E51E26] bg-[#E51E26]/[0.07] dark:bg-[#E51E26]/[0.14] text-[#17191D] dark:text-white'
+                                    : 'border-black/[0.12] dark:border-white/[0.16] bg-[#F8F9FA] dark:bg-[#0D1016] text-[#4B5563] dark:text-[#D1D5DB] hover:border-black/30 dark:hover:border-white/30'
                                 }`}
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <Globe
-                                className={`w-4 h-4 shrink-0 ${
-                                  selected ? 'text-[#E51E26]' : 'text-[#777D86]'
-                                }`}
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span className="text-xs sm:text-sm font-semibold">
-                              {isAr ? opt.ar : opt.en}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {fieldErrors.omanPresence && (
-                      <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.omanPresence}</p>
-                    )}
-                  </div>
+                              >
+                                {opt.value === 'In Oman' ? (
+                                  <MapPin
+                                    className={`w-4 h-4 shrink-0 ${
+                                      selected ? 'text-[#E51E26]' : 'text-[#777D86]'
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Globe
+                                    className={`w-4 h-4 shrink-0 ${
+                                      selected ? 'text-[#E51E26]' : 'text-[#777D86]'
+                                    }`}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span className="text-xs sm:text-sm font-semibold">
+                                  {isAr ? opt.ar : opt.en}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {fieldErrors.omanPresence && (
+                          <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.omanPresence}</p>
+                        )}
+                      </div>
 
-                  <div>
-                    {omanPresence === 'In Oman' ? (
-                      <>
+                      <div>
+                        {omanPresence === 'In Oman' ? (
+                          <>
+                            <label
+                              htmlFor="job-location"
+                              className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                            >
+                              {isAr ? 'المدينة / المحافظة في عُمان *' : 'Current City in Oman *'}
+                            </label>
+                            <select
+                              id="job-location"
+                              value={location}
+                              onChange={(e) => setLocation(e.target.value)}
+                              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                            >
+                              {OMAN_LOCATION_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {isAr ? opt.ar : opt.en}
+                                </option>
+                              ))}
+                            </select>
+                          </>
+                        ) : (
+                          <>
+                            <label
+                              htmlFor="job-outside-location"
+                              className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                            >
+                              {isAr ? 'الدولة والمدينة الحالية *' : 'Current Country & City *'}
+                            </label>
+                            <input
+                              id="job-outside-location"
+                              type="text"
+                              required
+                              value={outsideLocation}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setOutsideLocation(val);
+                                syncPhoneCodeFromCountry(val);
+                              }}
+                              placeholder={
+                                isAr
+                                  ? 'مثال: دبي، الإمارات أو كراتشي، باكستان'
+                                  : 'e.g. Dubai, UAE or Karachi, Pakistan'
+                              }
+                              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                            />
+                          </>
+                        )}
+                        {fieldErrors.location && (
+                          <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.location}</p>
+                        )}
+                      </div>
+
+                      <div>
                         <label
-                          htmlFor="job-location"
+                          htmlFor="job-visa"
                           className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
                         >
-                          {isAr ? 'المدينة / المحافظة في عُمان *' : 'Current City in Oman *'}
+                          {isAr ? 'حالة الإقامة / تصريح العمل *' : 'Work Eligibility / Visa Status *'}
                         </label>
                         <select
-                          id="job-location"
-                          value={location}
-                          onChange={(e) => setLocation(e.target.value)}
+                          id="job-visa"
+                          value={visaStatus}
+                          onChange={(e) => setVisaStatus(e.target.value)}
                           className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
                         >
-                          {OMAN_LOCATION_OPTIONS.map((opt) => (
+                          {VISA_STATUS_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
                               {isAr ? opt.ar : opt.en}
                             </option>
                           ))}
                         </select>
-                      </>
-                    ) : (
-                      <>
+                        {fieldErrors.visaStatus && (
+                          <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.visaStatus}</p>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {!isInternational && (
+                    <>
+                      <div>
                         <label
-                          htmlFor="job-outside-location"
+                          htmlFor="job-position"
                           className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
                         >
-                          {isAr ? 'الدولة والمدينة الحالية *' : 'Current Country & City *'}
+                          {isAr ? 'الوظيفة المطلوبة *' : 'Position Applying For *'}
                         </label>
-                        <input
-                          id="job-outside-location"
-                          type="text"
-                          required
-                          value={outsideLocation}
-                          onChange={(e) => setOutsideLocation(e.target.value)}
-                          placeholder={
-                            isAr
-                              ? 'مثال: دبي، الإمارات أو كراتشي، باكستان'
-                              : 'e.g. Dubai, UAE or Karachi, Pakistan'
-                          }
+                        <select
+                          id="job-position"
+                          value={selectedPositionOption}
+                          onChange={(e) => {
+                            const nextPos = e.target.value;
+                            setSelectedPositionOption(nextPos);
+                            if (nextPos !== OTHER_ROLE_VALUE) {
+                              setTradeRole(nextPos);
+                            }
+                          }}
                           className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
-                        />
-                      </>
-                    )}
-                    {fieldErrors.location && (
-                      <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.location}</p>
-                    )}
-                  </div>
+                        >
+                          {JOB_OPENINGS.map((role) => (
+                            <option key={role.id} value={role.title.en}>
+                              {role.title[language]}
+                            </option>
+                          ))}
+                          <option value={GENERAL_APPLICATION_OPTION.en}>
+                            {GENERAL_APPLICATION_OPTION[language]}
+                          </option>
+                          <option value={OTHER_ROLE_VALUE}>
+                            {isAr ? 'تحديد مسمى وظيفي آخر...' : 'Other Role (Specify)'}
+                          </option>
+                        </select>
+                        {fieldErrors.position && (
+                          <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.position}</p>
+                        )}
+                      </div>
 
-                  <div>
-                    <label
-                      htmlFor="job-visa"
-                      className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
-                    >
-                      {isAr ? 'حالة الإقامة / تصريح العمل *' : 'Work Eligibility / Visa Status *'}
-                    </label>
-                    <select
-                      id="job-visa"
-                      value={visaStatus}
-                      onChange={(e) => setVisaStatus(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
-                    >
-                      {VISA_STATUS_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {isAr ? opt.ar : opt.en}
-                        </option>
-                      ))}
-                    </select>
-                    {fieldErrors.visaStatus && (
-                      <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.visaStatus}</p>
-                    )}
-                  </div>
+                      <div>
+                        <label
+                          htmlFor="job-experience"
+                          className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                        >
+                          {isAr ? 'سنوات الخبرة *' : 'Years of Experience *'}
+                        </label>
+                        <select
+                          id="job-experience"
+                          value={experienceYears}
+                          onChange={(e) => {
+                            setExperienceYears(e.target.value);
+                            setVerifiedExperienceYears(e.target.value);
+                          }}
+                          className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                        >
+                          {EXPERIENCE_YEAR_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {isAr ? opt.ar : opt.en}
+                            </option>
+                          ))}
+                        </select>
+                        {fieldErrors.experienceYears && (
+                          <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.experienceYears}</p>
+                        )}
+                      </div>
 
-                  <div>
-                    <label
-                      htmlFor="job-position"
-                      className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
-                    >
-                      {isAr ? 'الوظيفة المطلوبة *' : 'Position Applying For *'}
-                    </label>
-                    <select
-                      id="job-position"
-                      value={selectedPositionOption}
-                      onChange={(e) => setSelectedPositionOption(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
-                    >
-                      {JOB_OPENINGS.map((role) => (
-                        <option key={role.id} value={role.title.en}>
-                          {role.title[language]}
-                        </option>
-                      ))}
-                      <option value={GENERAL_APPLICATION_OPTION.en}>
-                        {GENERAL_APPLICATION_OPTION[language]}
-                      </option>
-                      <option value={OTHER_ROLE_VALUE}>
-                        {isAr ? 'تحديد مسمى وظيفي آخر...' : 'Other Role (Specify)'}
-                      </option>
-                    </select>
-                    {fieldErrors.position && (
-                      <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.position}</p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="job-experience"
-                      className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
-                    >
-                      {isAr ? 'سنوات الخبرة *' : 'Years of Experience *'}
-                    </label>
-                    <select
-                      id="job-experience"
-                      value={experienceYears}
-                      onChange={(e) => setExperienceYears(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
-                    >
-                      {EXPERIENCE_YEAR_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {isAr ? opt.ar : opt.en}
-                        </option>
-                      ))}
-                    </select>
-                    {fieldErrors.experienceYears && (
-                      <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.experienceYears}</p>
-                    )}
-                  </div>
-
-                  {selectedPositionOption === OTHER_ROLE_VALUE && (
-                    <div className="sm:col-span-2">
-                      <label
-                        htmlFor="job-custom-position"
-                        className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
-                      >
-                        {isAr ? 'اكتب المسمى الوظيفي المطلوب *' : 'Specify Desired Role Title *'}
-                      </label>
-                      <input
-                        id="job-custom-position"
-                        type="text"
-                        required
-                        value={customPosition}
-                        onChange={(e) => setCustomPosition(e.target.value)}
-                        placeholder={
-                          isAr
-                            ? 'مثال: مشرف صيانة كهربائية أو منسق مبيعات'
-                            : 'e.g. Electrical Maintenance Supervisor or Sales Executive'
-                        }
-                        className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
-                      />
-                    </div>
+                      {selectedPositionOption === OTHER_ROLE_VALUE && (
+                        <div className="sm:col-span-2">
+                          <label
+                            htmlFor="job-custom-position"
+                            className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                          >
+                            {isAr ? 'اكتب المسمى الوظيفي المطلوب *' : 'Specify Desired Role Title *'}
+                          </label>
+                          <input
+                            id="job-custom-position"
+                            type="text"
+                            required
+                            value={customPosition}
+                            onChange={(e) => setCustomPosition(e.target.value)}
+                            placeholder={
+                              isAr
+                                ? 'مثال: مشرف صيانة كهربائية أو منسق مبيعات'
+                                : 'e.g. Electrical Maintenance Supervisor or Sales Executive'
+                            }
+                            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-[#F8F9FA] dark:bg-[#0D1016] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                          />
+                        </div>
+                      )}
+                    </>
                   )}
 
                   <div className="sm:col-span-2">
@@ -1099,6 +1338,402 @@ export const CareersPage: React.FC<CareersPageProps> = ({
                   )}
                 </div>
 
+                {/* Dynamic International Candidate Pre-Screening Section (when International track is active) */}
+                <AnimatePresence initial={false}>
+                  {isInternational && (
+                    <motion.section
+                      key="international-pre-screening"
+                      data-testid="international-pre-screening-section"
+                      aria-labelledby="intl-screening-heading"
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 8 }}
+                      transition={{ duration: 0.2 }}
+                      className="rounded-2xl p-5 sm:p-6 bg-[#F8F9FA] dark:bg-[#0D1016] border border-[#E51E26]/30 dark:border-[#E51E26]/40 space-y-5"
+                    >
+                      <div className="flex items-start gap-3 pb-3 border-b border-black/[0.08] dark:border-white/[0.1]">
+                        <div className="w-9 h-9 rounded-xl bg-[#E51E26]/10 text-[#E51E26] flex items-center justify-center shrink-0">
+                          <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div>
+                          <h3
+                            id="intl-screening-heading"
+                            className="font-display text-base sm:text-lg font-extrabold text-[#17191D] dark:text-white"
+                          >
+                            {isAr
+                              ? 'الفحص المسبق للمرشحين الدوليين'
+                              : 'International Candidate Pre-Screening'}
+                          </h3>
+                          <p className="text-xs text-[#5A606A] dark:text-[#D1D5DB] mt-0.5 leading-relaxed">
+                            {isAr
+                              ? 'مخصص للتوظيف في الشرق الأوسط وآسيا وأفريقيا للتحقق من الجواز والخبرة العملية والمستندات.'
+                              : 'Dedicated to international roles across the Middle East, Asia, and Africa — complete passport, trade experience, and verification checks below.'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid sm:grid-cols-2 gap-4">
+                        <div className={targetCountry === OTHER_DESTINATION_VALUE ? '' : 'sm:col-span-2'}>
+                          <label
+                            htmlFor="job-target-country"
+                            className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                          >
+                            {isAr ? 'دولة الوجهة *' : 'Destination Country *'}
+                          </label>
+                          <select
+                            id="job-target-country"
+                            data-testid="careers-target-country"
+                            value={isInternationalDestination(targetCountry) ? targetCountry : INTERNATIONAL_COUNTRY_OPTIONS[0].value}
+                            onChange={(e) => handleTargetCountryChange(e.target.value)}
+                            className="w-full px-3.5 py-2.5 text-sm font-medium rounded-xl bg-white dark:bg-[#14171E] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                          >
+                            <optgroup label={isAr ? 'الشرق الأوسط' : 'Middle East'}>
+                              {INTERNATIONAL_COUNTRY_OPTIONS.filter((opt) => opt.region === 'middle_east').map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {isAr ? opt.ar : opt.en}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label={isAr ? 'آسيا' : 'Asia'}>
+                              {INTERNATIONAL_COUNTRY_OPTIONS.filter((opt) => opt.region === 'asia').map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {isAr ? opt.ar : opt.en}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label={isAr ? 'أفريقيا' : 'Africa'}>
+                              {INTERNATIONAL_COUNTRY_OPTIONS.filter((opt) => opt.region === 'africa').map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {isAr ? opt.ar : opt.en}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label={isAr ? 'وجهات أخرى' : 'Other'}>
+                              {INTERNATIONAL_COUNTRY_OPTIONS.filter((opt) => opt.region === 'other').map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {isAr ? opt.ar : opt.en}
+                                </option>
+                              ))}
+                            </optgroup>
+                          </select>
+                        </div>
+
+                        {targetCountry === OTHER_DESTINATION_VALUE && (
+                          <div>
+                            <label
+                              htmlFor="job-custom-target-country"
+                              className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                            >
+                              {isAr ? 'اسم الدولة *' : 'Country Name *'}
+                            </label>
+                            <input
+                              id="job-custom-target-country"
+                              data-testid="careers-custom-target-country"
+                              type="text"
+                              required
+                              value={customTargetCountry}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setCustomTargetCountry(val);
+                                setFieldErrors((prev) => ({ ...prev, customTargetCountry: '' }));
+                                syncPhoneCodeFromCountry(val);
+                              }}
+                              placeholder={
+                                isAr ? 'مثال: لبنان، تايلاند، تنزانيا' : 'e.g. Lebanon, Thailand, Tanzania'
+                              }
+                              className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-[#14171E] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                            />
+                            {fieldErrors.customTargetCountry && (
+                              <p className="text-xs text-[#E51E26] mt-1">
+                                {fieldErrors.customTargetCountry}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid sm:grid-cols-2 gap-4">
+                        <div>
+                          <label
+                            htmlFor="intl-current-country-city"
+                            className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                          >
+                            {isAr
+                              ? 'دولة ومدينة الإقامة الحالية *'
+                              : 'Current Country & City of Residence *'}
+                          </label>
+                          <input
+                            id="intl-current-country-city"
+                            data-testid="intl-current-country-city"
+                            type="text"
+                            required
+                            value={currentCountryCity}
+                            onChange={(e) => {
+                              setCurrentCountryCity(e.target.value);
+                              setFieldErrors((prev) => ({
+                                ...prev,
+                                currentCountryCity: '',
+                                location: '',
+                              }));
+                            }}
+                            placeholder={
+                              isAr
+                                ? 'مثال: مومباي، الهند أو لاهور، باكستان أو كاتماندو، نيبال'
+                                : 'e.g. Mumbai, India / Lahore, Pakistan / Kathmandu, Nepal'
+                            }
+                            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-[#14171E] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                          />
+                          {fieldErrors.currentCountryCity && (
+                            <p className="text-xs text-[#E51E26] mt-1">
+                              {fieldErrors.currentCountryCity}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="intl-passport-status"
+                            className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                          >
+                            {isAr
+                              ? 'حالة جواز السفر ومدة الصلاحية *'
+                              : 'Valid Passport Status & Expiry Window *'}
+                          </label>
+                          <select
+                            id="intl-passport-status"
+                            data-testid="intl-passport-status"
+                            value={passportStatus}
+                            onChange={(e) => {
+                              setPassportStatus(e.target.value);
+                              setFieldErrors((prev) => ({ ...prev, passportStatus: '' }));
+                            }}
+                            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-[#14171E] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                          >
+                            {PASSPORT_STATUS_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {isAr ? opt.ar : opt.en}
+                              </option>
+                            ))}
+                          </select>
+                          {fieldErrors.passportStatus && (
+                            <p className="text-xs text-[#E51E26] mt-1">
+                              {fieldErrors.passportStatus}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="intl-trade-role"
+                            className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                          >
+                            {isAr
+                              ? 'المهنة / التخصص العملي الدقيق *'
+                              : 'Trade / Role Specification *'}
+                          </label>
+                          <input
+                            id="intl-trade-role"
+                            data-testid="intl-trade-role"
+                            type="text"
+                            required
+                            value={tradeRole}
+                            onChange={(e) => {
+                              setTradeRole(e.target.value);
+                              setFieldErrors((prev) => ({ ...prev, tradeRole: '' }));
+                            }}
+                            placeholder={
+                              isAr
+                                ? 'مثال: لحّام 6G، فني تكييف، سائق رافعة شوكية'
+                                : 'e.g. TIG Welder, HVAC Technician, Forklift Operator'
+                            }
+                            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-[#14171E] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                          />
+                          {fieldErrors.tradeRole && (
+                            <p className="text-xs text-[#E51E26] mt-1">{fieldErrors.tradeRole}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="intl-verified-exp"
+                            className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                          >
+                            {isAr
+                              ? 'سنوات الخبرة العملية الموثقة *'
+                              : 'Years of Verified Experience *'}
+                          </label>
+                          <select
+                            id="intl-verified-exp"
+                            data-testid="intl-verified-exp"
+                            value={verifiedExperienceYears}
+                            onChange={(e) => {
+                              setVerifiedExperienceYears(e.target.value);
+                              setFieldErrors((prev) => ({ ...prev, verifiedExperienceYears: '' }));
+                            }}
+                            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-[#14171E] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                          >
+                            {EXPERIENCE_YEAR_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {isAr ? opt.ar : opt.en}
+                              </option>
+                            ))}
+                          </select>
+                          {fieldErrors.verifiedExperienceYears && (
+                            <p className="text-xs text-[#E51E26] mt-1">
+                              {fieldErrors.verifiedExperienceYears}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <span className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5">
+                            {isAr
+                              ? 'هل لديك خبرة دولية أو خليجية سابقة؟ *'
+                              : 'Previous International / Gulf Experience *'}
+                          </span>
+                          <div
+                            role="radiogroup"
+                            aria-label={
+                              isAr
+                                ? 'خبرة دولية أو خليجية سابقة'
+                                : 'Previous International or Gulf Experience'
+                            }
+                            className="grid grid-cols-2 gap-2.5"
+                          >
+                            {(['Yes', 'No'] as const).map((choice) => {
+                              const selected = previousGulfExp === choice;
+                              return (
+                                <button
+                                  key={choice}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={selected}
+                                  data-testid={`intl-gulf-${choice.toLowerCase()}`}
+                                  onClick={() => {
+                                    setPreviousGulfExp(choice);
+                                    setFieldErrors((prev) => ({
+                                      ...prev,
+                                      previousGulfDetails: '',
+                                    }));
+                                  }}
+                                  className={`px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                                    selected
+                                      ? 'border-[#E51E26] bg-[#E51E26] text-white'
+                                      : 'border-black/[0.12] dark:border-white/[0.16] bg-white dark:bg-[#14171E] text-[#4B5563] dark:text-[#D1D5DB] hover:border-[#E51E26]/60'
+                                  }`}
+                                >
+                                  {choice === 'Yes'
+                                    ? isAr
+                                      ? 'نعم'
+                                      : 'Yes'
+                                    : isAr
+                                      ? 'لا'
+                                      : 'No'}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div>
+                          <label
+                            htmlFor="intl-gulf-details"
+                            className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
+                          >
+                            {previousGulfExp === 'Yes'
+                              ? isAr
+                                ? 'تفاصيل الخبرة السابقة (الدولة والسنوات) *'
+                                : 'Brief Overseas / Gulf Experience Details *'
+                              : isAr
+                                ? 'ملاحظات إضافية حول الخبرة (اختياري)'
+                                : 'Brief Experience Context (Optional)'}
+                          </label>
+                          <input
+                            id="intl-gulf-details"
+                            data-testid="intl-gulf-details"
+                            type="text"
+                            required={previousGulfExp === 'Yes'}
+                            value={previousGulfDetails}
+                            onChange={(e) => {
+                              setPreviousGulfDetails(e.target.value);
+                              setFieldErrors((prev) => ({ ...prev, previousGulfDetails: '' }));
+                            }}
+                            placeholder={
+                              isAr
+                                ? 'مثال: 3 سنوات في الإمارات — صيانة ميكانيكية'
+                                : 'e.g. 3 years in UAE/Qatar — HVAC maintenance'
+                            }
+                            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-white dark:bg-[#14171E] border border-black/[0.12] dark:border-white/[0.16] text-[#17191D] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#E51E26]"
+                          />
+                          {fieldErrors.previousGulfDetails && (
+                            <p className="text-xs text-[#E51E26] mt-1">
+                              {fieldErrors.previousGulfDetails}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Mandatory Verification Checkboxes */}
+                      <div className="space-y-3 pt-2 border-t border-black/[0.08] dark:border-white/[0.1]">
+                        <div>
+                          <label className="flex items-start gap-3 cursor-pointer text-xs sm:text-sm text-[#17191D] dark:text-[#E5E7EB]">
+                            <input
+                              id="intl-video-ready"
+                              data-testid="intl-video-ready"
+                              type="checkbox"
+                              checked={hasIntroVideoReady}
+                              onChange={(e) => {
+                                setHasIntroVideoReady(e.target.checked);
+                                setFieldErrors((prev) => ({ ...prev, hasIntroVideoReady: '' }));
+                              }}
+                              className="mt-0.5 w-4 h-4 rounded accent-[#E51E26] shrink-0 cursor-pointer"
+                            />
+                            <span className="leading-relaxed">
+                              {isAr
+                                ? 'أؤكد أن لدي فيديو تعريفي وفيديو عملي للمهارة (30 ثانية) واضح وجاهز للإرسال عبر واتساب. *'
+                                : 'I confirm I have a clear 30-second self-intro & practical trade/work video ready to share on WhatsApp. *'}
+                            </span>
+                          </label>
+                          {fieldErrors.hasIntroVideoReady && (
+                            <p className="text-xs text-[#E51E26] mt-1 ps-7">
+                              {fieldErrors.hasIntroVideoReady}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label className="flex items-start gap-3 cursor-pointer text-xs sm:text-sm text-[#17191D] dark:text-[#E5E7EB]">
+                            <input
+                              id="intl-verification-ack"
+                              data-testid="intl-verification-ack"
+                              type="checkbox"
+                              checked={understandsVerification}
+                              onChange={(e) => {
+                                setUnderstandsVerification(e.target.checked);
+                                setFieldErrors((prev) => ({
+                                  ...prev,
+                                  understandsVerification: '',
+                                }));
+                              }}
+                              className="mt-0.5 w-4 h-4 rounded accent-[#E51E26] shrink-0 cursor-pointer"
+                            />
+                            <span className="leading-relaxed">
+                              {isAr
+                                ? 'أفهم أن الطلبات الدولية تتطلب التحقق من المستندات، فحص الخلفية/شهادة حسن السيرة (PCC)، ومقابلة فيديو مباشرة. *'
+                                : 'I understand that international applications require document, background/PCC, and live video call verification. *'}
+                            </span>
+                          </label>
+                          {fieldErrors.understandsVerification && (
+                            <p className="text-xs text-[#E51E26] mt-1 ps-7">
+                              {fieldErrors.understandsVerification}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </motion.section>
+                  )}
+                </AnimatePresence>
+
                 {serverError && (
                   <div
                     role="alert"
@@ -1158,7 +1793,13 @@ export const CareersPage: React.FC<CareersPageProps> = ({
 
               <div>
                 <h3 className="font-display text-xl sm:text-2xl font-extrabold mb-1.5">
-                  {isAr ? 'طلب التوظيف جاهز للإرسال!' : 'Application Ready to Send!'}
+                  {readyRedirect.isInternational
+                    ? isAr
+                      ? 'طلب الفحص المسبق الدولي جاهز!'
+                      : 'International Screening Lead Ready!'
+                    : isAr
+                      ? 'طلب التوظيف جاهز للإرسال!'
+                      : 'Application Ready to Send!'}
                 </h3>
                 <p className="text-xs sm:text-sm text-[#5A606A] dark:text-[#D1D5DB] leading-relaxed">
                   {isAr
@@ -1168,20 +1809,46 @@ export const CareersPage: React.FC<CareersPageProps> = ({
               </div>
 
               {/* Applicant Summary */}
-              <div className="bg-[#F8F9FA] dark:bg-[#0E1015] rounded-xl p-3.5 text-start border border-black/5 dark:border-white/10 text-xs space-y-1">
-                <div className="flex justify-between">
+              <div className="bg-[#F8F9FA] dark:bg-[#0E1015] rounded-xl p-3.5 text-start border border-black/5 dark:border-white/10 text-xs space-y-1.5">
+                <div className="flex justify-between gap-2">
+                  <span className="text-black/60 dark:text-white/60">
+                    {isAr ? 'الوجهة' : 'Destination'}:
+                  </span>
+                  <span className="font-bold text-[#E51E26]">{readyRedirect.destinationCountry}</span>
+                </div>
+                <div className="flex justify-between gap-2">
                   <span className="text-black/60 dark:text-white/60">
                     {isAr ? 'المتقدم' : 'Applicant'}:
                   </span>
                   <span className="font-bold">{readyRedirect.summary.fullName}</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span className="text-black/60 dark:text-white/60">
-                    {isAr ? 'الوظيفة' : 'Role'}:
+                    {isAr ? 'الوظيفة / التخصص' : readyRedirect.isInternational ? 'Trade / Role' : 'Role'}:
                   </span>
-                  <span className="font-semibold text-[#E51E26]">{readyRedirect.summary.position}</span>
+                  <span className="font-semibold text-end">{readyRedirect.summary.position}</span>
                 </div>
-                <div className="flex justify-between">
+                {readyRedirect.isInternational && readyRedirect.summary.currentCountryCity && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-black/60 dark:text-white/60">
+                      {isAr ? 'الإقامة الحالية' : 'Current Country'}:
+                    </span>
+                    <span className="font-medium text-end">
+                      {readyRedirect.summary.currentCountryCity}
+                    </span>
+                  </div>
+                )}
+                {readyRedirect.isInternational && readyRedirect.summary.passportStatus && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-black/60 dark:text-white/60">
+                      {isAr ? 'جواز السفر' : 'Passport Status'}:
+                    </span>
+                    <span className="font-medium text-end">
+                      {readyRedirect.summary.passportStatus}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2">
                   <span className="text-black/60 dark:text-white/60">
                     {isAr ? 'الهاتف' : 'Phone'}:
                   </span>
@@ -1191,11 +1858,15 @@ export const CareersPage: React.FC<CareersPageProps> = ({
 
               {/* Reminder Callout */}
               <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/40 text-start text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                <span className="text-base leading-none">📎</span>
+                <FileText className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-300" aria-hidden="true" />
                 <p className="font-medium leading-relaxed">
-                  {isAr
-                    ? 'تذكير: يرجى إرفاق ملف السيرة الذاتية (PDF) عند فتح المحادثة في واتساب أو مسودة البريد.'
-                    : 'Reminder: Please attach your CV/Resume (PDF) before sending when the chat or email opens.'}
+                  {readyRedirect.isInternational
+                    ? isAr
+                      ? 'تذكير: يرجى إرفاق السيرة الذاتية (PDF) وإرسال فيديو الـ 30 ثانية عبر واتساب عند فتح المحادثة.'
+                      : 'Reminder: Please attach your CV/Resume (PDF) and share your 30-second intro & trade video on WhatsApp when sending.'
+                    : isAr
+                      ? 'تذكير: يرجى إرفاق ملف السيرة الذاتية (PDF) عند فتح المحادثة في واتساب أو مسودة البريد.'
+                      : 'Reminder: Please attach your CV/Resume (PDF) before sending when the chat or email opens.'}
                 </p>
               </div>
 

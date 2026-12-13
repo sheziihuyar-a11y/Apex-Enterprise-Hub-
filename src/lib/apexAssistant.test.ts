@@ -161,3 +161,30 @@ test('classifyAssistantIntent, buildActionsForIntent, detectVisitorLocale, and p
   assert.match(getLocalKnowledgeReply('company_contact', 'en'), /info@apexenterprisehub\.com/);
   assert.equal(parseGeminiResponseText(null), null);
 });
+
+test('International jobs & overseas visa queries trigger International Pre-Screening in EN, AR, and Roman Urdu', async () => {
+  const intlPrompts = [
+    { text: 'Do you have work visas or jobs for UAE, Singapore, or Kenya?', locale: 'en' as const },
+    { text: 'Are there Middle East, Asia, or Africa recruitment openings?', locale: 'en' as const },
+    { text: 'هل توجد وظائف أو تأشيرات عمل في السعودية أو مصر أو ماليزيا؟', locale: 'ar' as const },
+    { text: 'Mujhe Dubai, Qatar ya Africa overseas job visa chahiye', locale: 'ur' as const },
+  ];
+
+  for (const item of intlPrompts) {
+    assert.equal(classifyAssistantIntent(item.text), 'careers_international');
+    const res = await sendApexChatRequest({
+      history: [],
+      userText: item.text,
+      apiKey: '',
+      uiLanguage: item.locale === 'ar' ? 'ar' : 'en',
+    });
+    assert.equal(res.ok, true);
+    assert.match(res.text, /International Pre-Screening|الفحص المسبق/i);
+    assert.doesNotMatch(res.text, /Romania|Poland|Croatia|Europe|أوروبا/i);
+    assert.match(res.text, /\+96898707130/);
+    assert.match(res.text, /info@apexenterprisehub\.com/);
+    assert.equal(res.actions[0].type, 'careers');
+    assert.equal(res.actions[1].href, 'https://wa.me/96898707130');
+    assert.match(res.actions[2].href || '', /^mailto:info@apexenterprisehub\.com/);
+  }
+});

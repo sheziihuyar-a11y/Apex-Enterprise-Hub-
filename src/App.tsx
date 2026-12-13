@@ -33,7 +33,11 @@ type AppView = 'home' | 'careers';
 
 function resolveViewFromLocation(): AppView {
   if (typeof window === 'undefined') return 'home';
-  if (window.location.hash === '#careers' || window.location.search.includes('view=careers')) {
+  if (
+    window.location.hash === '#careers' ||
+    window.location.pathname.replace(/\/+$/, '') === '/careers' ||
+    window.location.search.includes('view=careers')
+  ) {
     return 'careers';
   }
   return 'home';
@@ -187,8 +191,11 @@ export default function App() {
   const handleExitCareers = useCallback(() => {
     setActiveView('home');
     setActiveSection('home');
-    if (window.location.hash === '#careers') {
-      window.history.replaceState(null, '', '#home');
+    if (
+      window.location.hash === '#careers' ||
+      window.location.pathname.replace(/\/+$/, '') === '/careers'
+    ) {
+      window.history.replaceState(null, '', '/#home');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
