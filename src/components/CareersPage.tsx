@@ -1189,7 +1189,7 @@ export const CareersPage: React.FC<CareersPageProps> = ({
                       htmlFor="job-portfolio"
                       className="block text-xs font-semibold text-[#17191D] dark:text-white/90 mb-1.5"
                     >
-                      {isAr ? 'رابط معرض الأعمال أو لينكدإن (اختياري)' : 'Portfolio / LinkedIn URL (Optional)'}
+                      {isAr ? 'رابط الحساب الاجتماعي (اختياري)' : 'Social Profile (Optional)'}
                     </label>
                     <input
                       id="job-portfolio"
