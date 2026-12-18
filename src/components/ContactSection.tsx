@@ -10,15 +10,17 @@ import {
   AlertCircle,
   X,
   ExternalLink,
-  Send,
+  Copy,
+  Check,
 } from 'lucide-react';
 import type { Language, SiteContent } from '../types/cms';
 import {
   ALLOWED_CONTACT_METHODS,
   ALLOWED_SERVICE_CATEGORIES,
-  buildWhatsAppUrl,
   validateInquiryInput,
 } from '../lib/validation';
+import { buildEmailLinks, isMobileUserAgent } from '../lib/emailRedirect';
+import { apiUrl } from '../lib/apiBase';
 
 interface ContactSectionProps {
   language: Language;
@@ -174,7 +176,13 @@ const DirectCoordinationDesk: React.FC<{
               {language === 'en' ? 'Email' : 'البريد الإلكتروني'}
             </p>
             <a
-              href={`mailto:${COORDINATION_EMAIL}`}
+              href={
+                isMobileUserAgent()
+                  ? `mailto:${COORDINATION_EMAIL}`
+                  : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(COORDINATION_EMAIL)}`
+              }
+              target="_blank"
+              rel="noopener noreferrer"
               dir="ltr"
               className="text-sm font-semibold text-white hover:text-[#E51E26] transition-colors inline-block break-all"
             >
@@ -243,11 +251,15 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
 
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [errorMessage, setErrorMessage] = useState('');
+  const [copiedEmail, setCopiedEmail] = useState(false);
 
   // Formatted redirect payload state for modal
   const [readyRedirect, setReadyRedirect] = useState<{
     whatsappHref: string;
-    emailHref: string;
+    mailtoHref: string;
+    gmailHref: string;
+    outlookHref: string;
+    copyText: string;
     summary: {
       fullName: string;
       serviceCategory: string;
@@ -307,13 +319,23 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
     const whatsappHref = `https://wa.me/${WHATSAPP_COORDINATION_NUMBER}?text=${encodeURIComponent(
       message,
     )}`;
-    const emailHref = `mailto:${COORDINATION_EMAIL}?subject=${encodeURIComponent(
+    const emailLinks = buildEmailLinks({
+      to: COORDINATION_EMAIL,
       subject,
-    )}&body=${encodeURIComponent(message)}`;
+      body: message,
+    });
 
+    // Persist inquiry in backend store in the background without blocking instant modal actions
+    void fetch(apiUrl('/api/inquiries'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+
+    setCopiedEmail(false);
     setReadyRedirect({
       whatsappHref,
-      emailHref,
+      ...emailLinks,
       summary: {
         fullName,
         serviceCategory,
@@ -323,6 +345,30 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
     });
   };
 
+  const handleCopyEmailDetails = async () => {
+    if (!readyRedirect) return;
+    try {
+      await navigator.clipboard.writeText(readyRedirect.copyText);
+      setCopiedEmail(true);
+      window.setTimeout(() => setCopiedEmail(false), 2500);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = readyRedirect.copyText;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        setCopiedEmail(true);
+        window.setTimeout(() => setCopiedEmail(false), 2500);
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+  };
+
   const handleResetForm = () => {
     setFullName('');
     setCompanyName('');
@@ -330,6 +376,7 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
     setPhone('');
     setProjectDetails('');
     setHoneypot('');
+    setCopiedEmail(false);
     renderedAtRef.current = Date.now();
     setReadyRedirect(null);
   };
@@ -630,20 +677,82 @@ export const ContactSection: React.FC<ContactSectionProps> = React.memo(({
                   href={readyRedirect.whatsappHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2.5 py-3.5 px-4 bg-[#25D366] hover:bg-[#20ba5a] text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-[0.98]"
+                  data-testid="contact-send-whatsapp-btn"
+                  className="w-full inline-flex items-center justify-center gap-2.5 py-3.5 px-4 bg-[#25D366] hover:bg-[#20ba5a] !text-white rounded-xl text-sm font-bold shadow-md transition-all active:scale-[0.98]"
                 >
                   <MessageSquare className="w-4 h-4 shrink-0" />
-                  <span>{language === 'en' ? 'Send via WhatsApp' : 'إرسال عبر واتساب'}</span>
+                  <span className="!text-white">
+                    {language === 'en' ? 'Send via WhatsApp' : 'إرسال عبر واتساب'}
+                  </span>
                   <ExternalLink className="w-3.5 h-3.5 opacity-80" />
                 </a>
 
                 <a
-                  href={readyRedirect.emailHref}
-                  className="w-full inline-flex items-center justify-center gap-2.5 py-3.5 px-4 bg-[#17191D] dark:bg-white hover:bg-black dark:hover:bg-[#E51E26] text-white dark:text-[#17191D] dark:hover:text-white rounded-xl text-sm font-bold shadow-sm transition-all active:scale-[0.98]"
+                  href={isMobileUserAgent() ? readyRedirect.mailtoHref : readyRedirect.gmailHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-testid="contact-send-email-btn"
+                  className="w-full inline-flex items-center justify-center gap-2.5 py-3.5 px-4 bg-[#17191D] hover:bg-[#E51E26] dark:bg-[#242833] dark:hover:bg-[#E51E26] !text-white rounded-xl text-sm font-bold shadow-sm transition-all active:scale-[0.98]"
                 >
                   <Mail className="w-4 h-4 shrink-0" />
-                  <span>{language === 'en' ? 'Send via Email' : 'إرسال عبر البريد الإلكتروني'}</span>
+                  <span className="!text-white">
+                    {language === 'en'
+                      ? isMobileUserAgent()
+                        ? 'Send via Email'
+                        : 'Send via Email (Gmail)'
+                      : isMobileUserAgent()
+                        ? 'إرسال عبر البريد الإلكتروني'
+                        : 'إرسال عبر البريد (Gmail)'}
+                  </span>
+                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
                 </a>
+
+                {/* Additional Windows / Desktop Mailbox & Clipboard Options */}
+                <div
+                  data-testid="contact-email-alternatives"
+                  className="grid grid-cols-3 gap-2 pt-0.5"
+                >
+                  <a
+                    href={readyRedirect.mailtoHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="contact-email-mailto"
+                    className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-black/[0.1] dark:border-white/15 bg-[#F8F9FA] dark:bg-[#0E1015] text-[11.5px] font-semibold text-[#17191D] dark:text-white/90 hover:border-[#E51E26] transition-colors"
+                  >
+                    <Mail className="w-3 h-3 text-[#E51E26] shrink-0" />
+                    <span>{language === 'en' ? 'Mail App' : 'تطبيق البريد'}</span>
+                  </a>
+                  <a
+                    href={readyRedirect.outlookHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="contact-email-outlook"
+                    className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-black/[0.1] dark:border-white/15 bg-[#F8F9FA] dark:bg-[#0E1015] text-[11.5px] font-semibold text-[#17191D] dark:text-white/90 hover:border-[#E51E26] transition-colors"
+                  >
+                    <ExternalLink className="w-3 h-3 text-[#E51E26] shrink-0" />
+                    <span>{language === 'en' ? 'Outlook' : 'Outlook'}</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyEmailDetails()}
+                    data-testid="contact-email-copy"
+                    className="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl border border-black/[0.1] dark:border-white/15 bg-[#F8F9FA] dark:bg-[#0E1015] text-[11.5px] font-semibold text-[#17191D] dark:text-white/90 hover:border-[#E51E26] transition-colors cursor-pointer"
+                  >
+                    {copiedEmail ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600 shrink-0" />
+                        <span className="text-emerald-600">
+                          {language === 'en' ? 'Copied' : 'تم النسخ'}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3 text-[#E51E26] shrink-0" />
+                        <span>{language === 'en' ? 'Copy Text' : 'نسخ النص'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
 
               <div className="pt-2 border-t border-black/5 dark:border-white/10">

@@ -987,6 +987,19 @@
       }
     ]
   },
-  "inquiries": [],
+  "inquiries": [
+    {
+      "id": "9182b2e1-d86b-472d-afba-994aed7e7b8c",
+      "fullName": "Ali Al Harthy",
+      "companyName": "",
+      "email": "ali@example.om",
+      "phone": "+96891234567",
+      "serviceCategory": "Manpower & Warehousing",
+      "preferredContactMethod": "WhatsApp",
+      "projectDetails": "Need commercial AC servicing and deep cleaning in Muscat next week.",
+      "status": "new",
+      "createdAt": "2026-12-18T18:00:09.544Z"
+    }
+  ],
   "jobApplications": []
 }

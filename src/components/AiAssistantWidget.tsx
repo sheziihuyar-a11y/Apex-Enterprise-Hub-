@@ -24,6 +24,7 @@ import {
   type AssistantActionButton,
   type ChatTurnMessage,
 } from '../lib/apexAssistant';
+import { buildEmailLinks, isMobileUserAgent } from '../lib/emailRedirect';
 
 interface AiAssistantWidgetProps {
   language: Language;
@@ -258,10 +259,21 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
     }
 
     if (action.type === 'email' && action.href) {
+      let resolvedHref = action.href;
+      if (!isMobileUserAgent() && action.href.startsWith('mailto:')) {
+        const parsed = new URL(action.href);
+        resolvedHref = buildEmailLinks({
+          to: parsed.pathname || APEX_EMAIL,
+          subject: parsed.searchParams.get('subject') || 'Inquiry — Apex Enterprise Hub Oman',
+          body: parsed.searchParams.get('body') || '',
+        }).gmailHref;
+      }
       return (
         <a
           key={action.id}
-          href={action.href}
+          href={resolvedHref}
+          target="_blank"
+          rel="noopener noreferrer"
           data-testid="assistant-action-email"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F5F5F6] dark:bg-[#252830] border border-black/[0.1] dark:border-white/[0.14] text-[#17191D] dark:text-white hover:border-[#E51E26]/60 text-[11.5px] font-semibold transition-colors whitespace-nowrap"
         >
