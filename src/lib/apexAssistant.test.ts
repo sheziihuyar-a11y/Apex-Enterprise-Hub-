@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   APEX_EMAIL,
   APEX_JOBS_PORTAL_URL,
+  APEX_PARTNERS_PORTAL_URL,
   APEX_SYSTEM_INSTRUCTION,
   APEX_WHATSAPP_NUMBER,
   APEX_WHATSAPP_URL,
@@ -24,6 +25,7 @@ test('Global contact constants and system instruction use +96898707130 and info@
   assert.equal(APEX_WHATSAPP_URL, 'https://wa.me/96898707130');
   assert.equal(APEX_EMAIL, 'info@apexenterprisehub.com');
   assert.equal(APEX_JOBS_PORTAL_URL, 'https://jobs.apexenterprisehub.com/');
+  assert.equal(APEX_PARTNERS_PORTAL_URL, 'https://partners.apexenterprisehub.com/');
 
   assert.ok(APEX_SYSTEM_INSTRUCTION.includes('+96898707130'));
   assert.ok(APEX_SYSTEM_INSTRUCTION.includes('https://wa.me/96898707130'));
@@ -149,6 +151,7 @@ test('classifyAssistantIntent, buildActionsForIntent, detectVisitorLocale, and p
   assert.equal(classifyAssistantIntent('Promotional reels video editing'), 'digital_media');
   assert.equal(classifyAssistantIntent('Custom AI chatbot'), 'digital_ai');
   assert.equal(classifyAssistantIntent('Where are you located in Oman?'), 'company_contact');
+  assert.equal(classifyAssistantIntent('I want to join the partner program'), 'partner');
   assert.equal(classifyAssistantIntent('Bake a chocolate cake'), 'off_topic');
 
   assert.equal(detectVisitorLocale('مرحبا أريد وظيفة', 'en'), 'ar');

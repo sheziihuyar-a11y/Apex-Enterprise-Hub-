@@ -15,6 +15,7 @@ interface FooterProps {
 }
 
 const APEX_JOBS_PORTAL_URL = 'https://jobs.apexenterprisehub.com/';
+const APEX_PARTNERS_PORTAL_URL = 'https://partners.apexenterprisehub.com/';
 
 const QUICK_LINKS: Array<{ id: string; en: string; ar: string; externalHref?: string }> = [
   { id: 'home', en: 'Home', ar: 'الرئيسية' },
@@ -24,6 +25,7 @@ const QUICK_LINKS: Array<{ id: string; en: string; ar: string; externalHref?: st
   { id: 'showcase', en: 'Showcase', ar: 'معرض الأعمال' },
   { id: 'contact', en: 'Contact', ar: 'تواصل معنا' },
   { id: 'careers', en: 'Careers', ar: 'الوظائف', externalHref: APEX_JOBS_PORTAL_URL },
+  { id: 'partners', en: 'Partner Program', ar: 'برنامج الشركاء', externalHref: APEX_PARTNERS_PORTAL_URL },
 ];
 
 export const Footer: React.FC<FooterProps> = React.memo(({
@@ -184,6 +186,14 @@ export const Footer: React.FC<FooterProps> = React.memo(({
               className="hover:text-[#E51E26] dark:hover:text-[#E51E26] font-semibold transition-colors cursor-pointer"
             >
               {language === 'en' ? 'Careers' : 'الوظائف'}
+            </a>
+            <a
+              href={APEX_PARTNERS_PORTAL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-[#E51E26] dark:hover:text-[#E51E26] font-semibold transition-colors cursor-pointer"
+            >
+              {language === 'en' ? 'Partner Program' : 'برنامج الشركاء'}
             </a>
             <button
               type="button"

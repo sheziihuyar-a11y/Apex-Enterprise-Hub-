@@ -22,6 +22,7 @@ interface NavbarProps {
 }
 
 export const APEX_JOBS_PORTAL_URL = 'https://jobs.apexenterprisehub.com/';
+export const APEX_PARTNERS_PORTAL_URL = 'https://partners.apexenterprisehub.com/';
 
 interface NavLinkItem {
   id: string;
@@ -39,6 +40,7 @@ const NAV_LINKS: NavLinkItem[] = [
   { id: 'why-apex', en: 'Why Apex', ar: 'لماذا أبيكس' },
   { id: 'contact', en: 'Contact', ar: 'تواصل معنا' },
   { id: 'careers', en: 'Careers', ar: 'الوظائف', externalHref: APEX_JOBS_PORTAL_URL },
+  { id: 'partners', en: 'Partner Program', ar: 'برنامج الشركاء', externalHref: APEX_PARTNERS_PORTAL_URL },
 ];
 
 const THEME_OPTIONS: {

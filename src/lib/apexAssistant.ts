@@ -5,6 +5,7 @@ export const APEX_WHATSAPP_URL = 'https://wa.me/96898707130';
 export const APEX_EMAIL = 'info@apexenterprisehub.com';
 export const APEX_EMAIL_MAILTO = 'mailto:info@apexenterprisehub.com';
 export const APEX_JOBS_PORTAL_URL = 'https://jobs.apexenterprisehub.com/';
+export const APEX_PARTNERS_PORTAL_URL = 'https://partners.apexenterprisehub.com/';
 
 export const GEMINI_MODEL_ID = 'gemini-2.5-flash';
 export const MAX_GEMINI_HISTORY_MESSAGES = 12;
@@ -15,6 +16,7 @@ export type VisitorReplyLocale = 'en' | 'ar' | 'ur';
 export type AssistantIntent =
   | 'careers'
   | 'careers_international'
+  | 'partner'
   | 'physical_manpower'
   | 'physical_clothing'
   | 'physical_ac'
@@ -278,6 +280,10 @@ export function classifyAssistantIntent(userText: string): AssistantIntent {
     return 'careers';
   }
 
+  if (/(partner|partners|partnership|join partner|affiliate|شريك|شركاء|برنامج الشركاء)/i.test(q)) {
+    return 'partner';
+  }
+
   // 2. Specific Physical Services
   if (
     /(manpower|warehouse|warehousing|loading|unloading|inventory|staffing|helper|labour|labor|worker|workers|mazdoor|قوى عاملة|مستودع|عمالة)/i.test(
@@ -425,6 +431,21 @@ export function buildActionsForIntent(
           : 'Email Inquiry',
   };
 
+  const joinPartnerLabel = locale === 'ar' ? 'انضم لبرنامج الشركاء' : locale === 'ur' ? 'Partner Program Join Karein' : 'Join Partner Program';
+
+  if (intent === 'partner') {
+    return [
+      {
+        id: 'action-partner',
+        type: 'careers',
+        label: joinPartnerLabel,
+        href: APEX_PARTNERS_PORTAL_URL,
+      },
+      { id: 'action-wa', type: 'whatsapp', label: labels.chatWa, href: APEX_WHATSAPP_URL },
+      { id: 'action-email', type: 'email', label: labels.emailInquiry, href: emailHref },
+    ];
+  }
+
   if (intent === 'careers' || intent === 'careers_international') {
     return [
       {
@@ -475,6 +496,12 @@ export function getLocalKnowledgeReply(
           'يسعدنا اهتمامك بالانضمام إلى فريق **أبيكس إنتربرايز هب** في سلطنة عُمان.',
           '- نوظف في مسقط وعُمان في مجالات: **الصيانة والتكييف**، **القوى العاملة والمستودعات**، **النقل والتنظيف**، و**تطوير المواقع والتصميم والذكاء الاصطناعي**.',
           `- يمكنك تصفح الوظائف المتاحة والتقديم مباشرة عبر بوابة التوظيف الرسمية (**${APEX_JOBS_PORTAL_URL}**) باستخدام زر **قدّم على وظيفة** أدناه، أو إرسال سيرتك الذاتية عبر واتساب أو البريد الإلكتروني.`,
+        ].join('\n');
+      case 'partner':
+        return [
+          '**برنامج الشركاء — أبيكس إنتربرايز هب**',
+          'نرحب بانضمام الشركاء والموزعين والوكلاء الاستراتيجيين لشبكة أعمالنا في سلطنة عُمان والمنطقة.',
+          `- اضغط على زر **انضم لبرنامج الشركاء** أدناه لزيارة بوابة الشركاء الرسمية (**${APEX_PARTNERS_PORTAL_URL}**) والتسجيل، أو تواصل معنا عبر واتساب أو البريد.`,
         ].join('\n');
       case 'careers_international':
         return [
@@ -605,6 +632,12 @@ export function getLocalKnowledgeReply(
           'Hum Muscat aur poore Oman mein Field Operations (AC Technicians, Warehouse/Logistics, Cleaning, Moving) aur Digital/AI (Web Developers, Designers, Video Editors) ke liye talent hire karte hain.',
           `- Aap neeche diye gaye **Job ke liye Apply karein** button par click karke hamari official jobs portal (**${APEX_JOBS_PORTAL_URL}**) par open positions dekh sakte hain aur apply kar sakte hain, ya WhatsApp / Email par apni CV bhej sakte hain.`,
         ].join('\n');
+      case 'partner':
+        return [
+          '**Partner Program — Apex Enterprise Hub**',
+          'Hum Oman aur region mein strategic partners, distributors aur associates ko khush amdeed kehte hain.',
+          `- Neeche diye gaye **Join Partner Program** button par click karke hamari partner portal (**${APEX_PARTNERS_PORTAL_URL}**) par join karein, ya WhatsApp / Email par rabta karein.`,
+        ].join('\n');
       case 'careers_international':
         return [
           '**International Recruitment (Middle East, Asia & Africa) — Mandatory International Pre-Screening**',
@@ -733,6 +766,12 @@ export function getLocalKnowledgeReply(
         'We welcome applications to join **Apex Enterprise Hub** in Oman!',
         '- We hire across **Muscat and Oman** for field roles (AC technicians, warehouse & logistics crews, cleaning, moving) as well as digital & AI roles (web developers, graphic/video editors, AI specialists).',
         `- Click **Apply for Job** below to visit our official jobs portal (**${APEX_JOBS_PORTAL_URL}**) to browse open positions and submit your application, or send your CV via WhatsApp or Email.`,
+      ].join('\n');
+    case 'partner':
+      return [
+        '**Join the Apex Partner Program**',
+        'We welcome strategic partners, affiliates, and business associates to collaborate with Apex Enterprise Hub across Oman and international markets.',
+        `- Click **Join Partner Program** below to access our official partner portal (**${APEX_PARTNERS_PORTAL_URL}**) and submit your partnership application, or reach out via WhatsApp or Email.`,
       ].join('\n');
     case 'careers_international':
       return [

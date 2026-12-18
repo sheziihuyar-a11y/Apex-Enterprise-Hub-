@@ -74,6 +74,17 @@ export const CtaSection: React.FC<CtaSectionProps> = React.memo(({
             >
               {cta.secondaryButton[language]}
             </motion.button>
+
+            <motion.a
+              href="https://partners.apexenterprisehub.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.96 }}
+              className="inline-flex items-center justify-center px-7 py-3.5 text-sm font-semibold text-[#17191D] dark:text-white border border-black/[0.12] dark:border-white/25 hover:bg-black/[0.04] dark:hover:bg-white/10 rounded-2xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {language === 'en' ? 'Join Partner Program' : 'انضم لبرنامج الشركاء'}
+            </motion.a>
           </div>
         </motion.div>
       </div>

@@ -133,6 +133,19 @@ const HeroSectionComponent: React.FC<HeroSectionProps> = ({
               >
                 {hero.secondaryCta[language]}
               </motion.button>
+
+              <motion.a
+                href="https://partners.apexenterprisehub.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                whileHover={{ y: -2 }}
+                whileTap={{ scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 450, damping: 26 }}
+                className="inline-flex items-center gap-2 px-6 py-3.5 text-sm font-semibold text-[#111318] dark:text-white border border-black/[0.12] dark:border-white/20 bg-white/75 dark:bg-white/[0.05] backdrop-blur-xl hover:bg-white dark:hover:bg-white/[0.1] rounded-2xl shadow-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
+              >
+                <span>{language === 'en' ? 'Join Partner Program' : 'انضم لبرنامج الشركاء'}</span>
+                <ArrowIcon className="w-4 h-4" />
+              </motion.a>
             </motion.div>
 
             {/* Unboxed Trust Indicators + Apex Assistant Launcher */}
