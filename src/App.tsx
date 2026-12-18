@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { DEFAULT_SITE_CONTENT } from './data/defaultCms';
 import type { Language, ServiceItem, SiteContent } from './types/cms';
@@ -24,24 +24,6 @@ import { CtaSection } from './components/CtaSection';
 import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { AiAssistantWidget } from './components/AiAssistantWidget';
-
-const LazyCareersPage = lazy(() =>
-  import('./components/CareersPage').then((m) => ({ default: m.CareersPage })),
-);
-
-type AppView = 'home' | 'careers';
-
-function resolveViewFromLocation(): AppView {
-  if (typeof window === 'undefined') return 'home';
-  if (
-    window.location.hash === '#careers' ||
-    window.location.pathname.replace(/\/+$/, '') === '/careers' ||
-    window.location.search.includes('view=careers')
-  ) {
-    return 'careers';
-  }
-  return 'home';
-}
 
 const TRACKED_SECTIONS = [
   'home',
@@ -75,7 +57,6 @@ export default function App() {
   const [selectedServiceModal, setSelectedServiceModal] = useState<ServiceItem | null>(null);
   const [preselectedInquiryService, setPreselectedInquiryService] = useState<string>('');
   const [isConciergeOpen, setIsConciergeOpen] = useState<boolean>(false);
-  const [activeView, setActiveView] = useState<AppView>(resolveViewFromLocation);
 
   // Live OS color-scheme listener for automatic dark/light detection
   useEffect(() => {
@@ -103,14 +84,6 @@ export default function App() {
       // Ignore private-browsing storage failure
     }
   }, [resolvedTheme, themePreference]);
-
-  useEffect(() => {
-    const syncHash = () => {
-      setActiveView(resolveViewFromLocation());
-    };
-    window.addEventListener('hashchange', syncHash);
-    return () => window.removeEventListener('hashchange', syncHash);
-  }, []);
 
   // Load persisted CMS content from backend
   useEffect(() => {
@@ -149,10 +122,6 @@ export default function App() {
 
   // rAF-throttled active navigation scroll-spy with equality bailout
   useEffect(() => {
-    if (activeView === 'careers') {
-      setActiveSection('careers');
-      return;
-    }
     let rafId = 0;
 
     const updateActiveSection = () => {
@@ -179,54 +148,14 @@ export default function App() {
       if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener('scroll', handleScroll);
     };
-  }, [activeView]);
-
-  const handleOpenCareers = useCallback(() => {
-    setActiveView('careers');
-    setActiveSection('careers');
-    window.history.replaceState(null, '', '#careers');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
-  const handleExitCareers = useCallback(() => {
-    setActiveView('home');
-    setActiveSection('home');
-    if (
-      window.location.hash === '#careers' ||
-      window.location.pathname.replace(/\/+$/, '') === '/careers'
-    ) {
-      window.history.replaceState(null, '', '/#home');
-    }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
   const scrollToSection = useCallback((sectionId: string) => {
-    if (sectionId === 'careers') {
-      handleOpenCareers();
-      return;
-    }
-
-    if (activeView !== 'home') {
-      setActiveView('home');
-      window.history.replaceState(null, '', `#${sectionId}`);
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          const el = document.getElementById(sectionId);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          } else {
-            window.scrollTo({ top: 0 });
-          }
-        });
-      });
-      return;
-    }
-
     const el = document.getElementById(sectionId);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, [activeView, handleOpenCareers]);
+  }, []);
 
   const handleExploreServices = useCallback(() => {
     scrollToSection('services');
@@ -285,70 +214,52 @@ export default function App() {
         />
 
         <main className="flex-1">
-          {activeView === 'careers' ? (
-            <Suspense
-              fallback={
-                <div className="min-h-[60vh] flex items-center justify-center pt-28 text-sm font-medium text-[#5A606A] dark:text-[#D1D5DB]">
-                  {language === 'ar' ? 'جارٍ تحميل صفحة الوظائف...' : 'Loading Careers Page...'}
-                </div>
-              }
-            >
-              <LazyCareersPage
-                language={language}
-                contactInfo={content.contactInfo}
-                onBackHome={handleExitCareers}
-              />
-            </Suspense>
-          ) : (
-            <>
-              <HeroSection
-                language={language}
-                hero={content.hero}
-                onExploreServices={handleExploreServices}
-                onDiscussProject={handleNavigateContact}
-                onOpenConcierge={handleOpenConcierge}
-              />
+          <HeroSection
+            language={language}
+            hero={content.hero}
+            onExploreServices={handleExploreServices}
+            onDiscussProject={handleNavigateContact}
+            onOpenConcierge={handleOpenConcierge}
+          />
 
-              <TrustStrip language={language} trustStrip={content.trustStrip} />
+          <TrustStrip language={language} trustStrip={content.trustStrip} />
 
-              <AboutSection language={language} about={content.about} />
+          <AboutSection language={language} about={content.about} />
 
-              <ServicesSection
-                language={language}
-                servicesSection={content.servicesSection}
-                services={content.services}
-                onReadMore={setSelectedServiceModal}
-                onInquireService={handleInquireService}
-                onOpenConcierge={handleOpenConcierge}
-              />
+          <ServicesSection
+            language={language}
+            servicesSection={content.servicesSection}
+            services={content.services}
+            onReadMore={setSelectedServiceModal}
+            onInquireService={handleInquireService}
+            onOpenConcierge={handleOpenConcierge}
+          />
 
-              <WhyApexSection language={language} whyApex={content.whyApex} />
+          <WhyApexSection language={language} whyApex={content.whyApex} />
 
-              <HowItWorksSection language={language} howItWorks={content.howItWorks} />
+          <HowItWorksSection language={language} howItWorks={content.howItWorks} />
 
-              <IndustriesSection
-                language={language}
-                industries={content.industries}
-                onInquireSector={handleInquireSector}
-              />
+          <IndustriesSection
+            language={language}
+            industries={content.industries}
+            onInquireSector={handleInquireSector}
+          />
 
-              <ShowcaseSection language={language} showcase={content.showcase} />
+          <ShowcaseSection language={language} showcase={content.showcase} />
 
-              <CtaSection
-                language={language}
-                cta={content.cta}
-                onPrimaryAction={handleNavigateContact}
-                onSecondaryAction={handleNavigateContact}
-              />
+          <CtaSection
+            language={language}
+            cta={content.cta}
+            onPrimaryAction={handleNavigateContact}
+            onSecondaryAction={handleNavigateContact}
+          />
 
-              <ContactSection
-                language={language}
-                contactSection={content.contactSection}
-                contactInfo={content.contactInfo}
-                preselectedService={preselectedInquiryService}
-              />
-            </>
-          )}
+          <ContactSection
+            language={language}
+            contactSection={content.contactSection}
+            contactInfo={content.contactInfo}
+            preselectedService={preselectedInquiryService}
+          />
         </main>
 
         <Footer
@@ -372,7 +283,6 @@ export default function App() {
           isOpen={isConciergeOpen}
           onOpenChange={setIsConciergeOpen}
           onSelectRecommendedService={handleSelectRecommendedService}
-          onOpenCareers={handleOpenCareers}
         />
       </div>
     </MotionConfig>

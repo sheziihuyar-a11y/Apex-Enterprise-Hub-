@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   APEX_EMAIL,
+  APEX_JOBS_PORTAL_URL,
   APEX_SYSTEM_INSTRUCTION,
   APEX_WHATSAPP_NUMBER,
   APEX_WHATSAPP_URL,
@@ -22,10 +23,12 @@ test('Global contact constants and system instruction use +96898707130 and info@
   assert.equal(APEX_WHATSAPP_NUMBER, '+96898707130');
   assert.equal(APEX_WHATSAPP_URL, 'https://wa.me/96898707130');
   assert.equal(APEX_EMAIL, 'info@apexenterprisehub.com');
+  assert.equal(APEX_JOBS_PORTAL_URL, 'https://jobs.apexenterprisehub.com/');
 
   assert.ok(APEX_SYSTEM_INSTRUCTION.includes('+96898707130'));
   assert.ok(APEX_SYSTEM_INSTRUCTION.includes('https://wa.me/96898707130'));
   assert.ok(APEX_SYSTEM_INSTRUCTION.includes('info@apexenterprisehub.com'));
+  assert.ok(APEX_SYSTEM_INSTRUCTION.includes('https://jobs.apexenterprisehub.com/'));
   assert.equal(/gmail\.com|99870750/i.test(APEX_SYSTEM_INSTRUCTION), false);
 });
 
@@ -154,6 +157,7 @@ test('classifyAssistantIntent, buildActionsForIntent, detectVisitorLocale, and p
 
   const careerActions = buildActionsForIntent('careers', 'en');
   assert.equal(careerActions[0].type, 'careers');
+  assert.equal(careerActions[0].href, 'https://jobs.apexenterprisehub.com/');
   assert.equal(careerActions[1].href, 'https://wa.me/96898707130');
   assert.match(careerActions[2].href || '', /^mailto:info@apexenterprisehub\.com/);
 
@@ -184,6 +188,7 @@ test('International jobs & overseas visa queries trigger International Pre-Scree
     assert.match(res.text, /\+96898707130/);
     assert.match(res.text, /info@apexenterprisehub\.com/);
     assert.equal(res.actions[0].type, 'careers');
+    assert.equal(res.actions[0].href, 'https://jobs.apexenterprisehub.com/');
     assert.equal(res.actions[1].href, 'https://wa.me/96898707130');
     assert.match(res.actions[2].href || '', /^mailto:info@apexenterprisehub\.com/);
   }

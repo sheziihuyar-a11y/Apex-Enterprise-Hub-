@@ -21,10 +21,13 @@ interface NavbarProps {
   onNavigateSection: (sectionId: string) => void;
 }
 
+export const APEX_JOBS_PORTAL_URL = 'https://jobs.apexenterprisehub.com/';
+
 interface NavLinkItem {
   id: string;
   en: string;
   ar: string;
+  externalHref?: string;
 }
 
 const NAV_LINKS: NavLinkItem[] = [
@@ -35,7 +38,7 @@ const NAV_LINKS: NavLinkItem[] = [
   { id: 'digital-ai', en: 'Digital & AI', ar: 'الرقمنة والذكاء الاصطناعي' },
   { id: 'why-apex', en: 'Why Apex', ar: 'لماذا أبيكس' },
   { id: 'contact', en: 'Contact', ar: 'تواصل معنا' },
-  { id: 'careers', en: 'Careers', ar: 'الوظائف' },
+  { id: 'careers', en: 'Careers', ar: 'الوظائف', externalHref: APEX_JOBS_PORTAL_URL },
 ];
 
 const THEME_OPTIONS: {
@@ -124,6 +127,21 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         >
           {NAV_LINKS.map((link) => {
             const isActive = activeSection === link.id;
+            if (link.externalHref) {
+              return (
+                <a
+                  key={link.id}
+                  href={link.externalHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileOpen(false)}
+                  data-testid={`nav-link-${link.id}`}
+                  className="relative px-2 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E51E26] text-[#374151] dark:text-white/75 hover:text-[#E51E26] dark:hover:text-[#E51E26]"
+                >
+                  <span className="relative z-10">{link[language]}</span>
+                </a>
+              );
+            }
             return (
               <a
                 key={link.id}
@@ -285,6 +303,21 @@ const NavbarComponent: React.FC<NavbarProps> = ({
             >
               {NAV_LINKS.map((link) => {
                 const isActive = activeSection === link.id;
+                if (link.externalHref) {
+                  return (
+                    <a
+                      key={link.id}
+                      href={link.externalHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setMobileOpen(false)}
+                      data-testid={`mobile-nav-link-${link.id}`}
+                      className="px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors text-[#292D33] dark:text-white/80 hover:text-[#E51E26] dark:hover:text-[#E51E26] hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    >
+                      {link[language]}
+                    </a>
+                  );
+                }
                 return (
                   <a
                     key={link.id}

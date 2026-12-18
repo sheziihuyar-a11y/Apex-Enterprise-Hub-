@@ -16,6 +16,7 @@ import { ApexAssistantOrb } from './ApexAssistantOrb';
 import {
   APEX_EMAIL,
   APEX_EMAIL_MAILTO,
+  APEX_JOBS_PORTAL_URL,
   APEX_WHATSAPP_NUMBER,
   APEX_WHATSAPP_URL,
   QUICK_PROMPT_CHIPS,
@@ -30,7 +31,6 @@ interface AiAssistantWidgetProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onSelectRecommendedService?: (serviceOption: string) => void;
-  onOpenCareers?: () => void;
 }
 
 const GPU_EASE = [0.22, 1, 0.36, 1] as const;
@@ -127,7 +127,6 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
   resolvedTheme = 'light',
   isOpen,
   onOpenChange,
-  onOpenCareers,
 }) => {
   const [messages, setMessages] = useState<ChatTurnMessage[]>([]);
   const [input, setInput] = useState('');
@@ -224,29 +223,21 @@ const AiAssistantWidgetComponent: React.FC<AiAssistantWidgetProps> = ({
     inputRef.current?.focus();
   }, []);
 
-  const handleNavigateToCareers = useCallback(() => {
-    onOpenChange(false);
-    if (onOpenCareers) {
-      onOpenCareers();
-      return;
-    }
-    window.location.hash = '#careers';
-  }, [onOpenCareers, onOpenChange]);
-
   const renderActionButton = (action: AssistantActionButton) => {
     if (action.type === 'careers') {
       return (
-        <button
+        <a
           key={action.id}
-          type="button"
-          onClick={handleNavigateToCareers}
+          href={action.href || APEX_JOBS_PORTAL_URL}
+          target="_blank"
+          rel="noopener noreferrer"
           data-testid="assistant-action-careers"
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#E51E26] hover:bg-[#c8181f] text-white text-[11.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
         >
           <Briefcase className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="!text-white">{action.label}</span>
           <ArrowIcon className="w-3 h-3 shrink-0" aria-hidden="true" />
-        </button>
+        </a>
       );
     }
 

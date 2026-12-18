@@ -14,15 +14,17 @@ interface FooterProps {
   onSelectService: (service: ServiceItem) => void;
 }
 
-const QUICK_LINKS = [
+const APEX_JOBS_PORTAL_URL = 'https://jobs.apexenterprisehub.com/';
+
+const QUICK_LINKS: Array<{ id: string; en: string; ar: string; externalHref?: string }> = [
   { id: 'home', en: 'Home', ar: 'الرئيسية' },
   { id: 'about', en: 'About Us', ar: 'من نحن' },
   { id: 'services', en: 'Services', ar: 'الخدمات' },
   { id: 'why-apex', en: 'Why Apex', ar: 'لماذا أبيكس' },
   { id: 'showcase', en: 'Showcase', ar: 'معرض الأعمال' },
   { id: 'contact', en: 'Contact', ar: 'تواصل معنا' },
-  { id: 'careers', en: 'Careers', ar: 'الوظائف' },
-] as const;
+  { id: 'careers', en: 'Careers', ar: 'الوظائف', externalHref: APEX_JOBS_PORTAL_URL },
+];
 
 export const Footer: React.FC<FooterProps> = React.memo(({
   language,
@@ -86,16 +88,27 @@ export const Footer: React.FC<FooterProps> = React.memo(({
             <ul className="space-y-2.5 text-sm text-[#4B5563] dark:text-[#D1D5DB]">
               {QUICK_LINKS.map((item) => (
                 <li key={item.id}>
-                  <a
-                    href={`#${item.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onNavigateSection(item.id);
-                    }}
-                    className="hover:text-[#E51E26] transition-colors"
-                  >
-                    {item[language]}
-                  </a>
+                  {item.externalHref ? (
+                    <a
+                      href={item.externalHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:text-[#E51E26] transition-colors"
+                    >
+                      {item[language]}
+                    </a>
+                  ) : (
+                    <a
+                      href={`#${item.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onNavigateSection(item.id);
+                      }}
+                      className="hover:text-[#E51E26] transition-colors"
+                    >
+                      {item[language]}
+                    </a>
+                  )}
                 </li>
               ))}
             </ul>
@@ -165,11 +178,9 @@ export const Footer: React.FC<FooterProps> = React.memo(({
 
           <div className="flex flex-wrap items-center gap-5">
             <a
-              href="#careers"
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigateSection('careers');
-              }}
+              href={APEX_JOBS_PORTAL_URL}
+              target="_blank"
+              rel="noopener noreferrer"
               className="hover:text-[#E51E26] dark:hover:text-[#E51E26] font-semibold transition-colors cursor-pointer"
             >
               {language === 'en' ? 'Careers' : 'الوظائف'}

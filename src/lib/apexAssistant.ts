@@ -4,6 +4,7 @@ export const APEX_WHATSAPP_NUMBER = '+96898707130';
 export const APEX_WHATSAPP_URL = 'https://wa.me/96898707130';
 export const APEX_EMAIL = 'info@apexenterprisehub.com';
 export const APEX_EMAIL_MAILTO = 'mailto:info@apexenterprisehub.com';
+export const APEX_JOBS_PORTAL_URL = 'https://jobs.apexenterprisehub.com/';
 
 export const GEMINI_MODEL_ID = 'gemini-2.5-flash';
 export const MAX_GEMINI_HISTORY_MESSAGES = 12;
@@ -144,8 +145,8 @@ B. Digital & AI Agency Solutions:
 
 CONVERSATION RULES:
 - Pricing / Quotation: Explain pricing depends on scope, quantity/size, timeline, and location in Oman. Ask 2–3 quick questions and invite contact via WhatsApp (${APEX_WHATSAPP_NUMBER}) or Email (${APEX_EMAIL}).
-- Careers / Jobs / Hiring (Oman): Explain candidates can browse open roles and submit applications directly on the Careers page or email/WhatsApp their CV to ${APEX_EMAIL} / ${APEX_WHATSAPP_NUMBER}.
-- International Jobs / Overseas Recruitment / Non-Oman Visas (e.g., UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Singapore, Malaysia, India, Egypt, South Africa, Kenya, or other Asian, Middle Eastern, or African countries): Explain clearly that ALL applications for work destinations outside Oman MUST go through our mandatory **International Pre-Screening** on the Careers page (valid passport validity check, trade/experience verification, 30-second intro & practical trade video, background/PCC verification, and live video interview) before processing, and direct them to the Careers page, WhatsApp (${APEX_WHATSAPP_NUMBER}), or Email (${APEX_EMAIL}).
+- Careers / Jobs / Hiring (Oman): Explain candidates can browse open roles and submit applications directly on our dedicated Careers portal (${APEX_JOBS_PORTAL_URL}) or email/WhatsApp their CV to ${APEX_EMAIL} / ${APEX_WHATSAPP_NUMBER}.
+- International Jobs / Overseas Recruitment / Non-Oman Visas (e.g., UAE, Saudi Arabia, Qatar, Kuwait, Bahrain, Singapore, Malaysia, India, Egypt, South Africa, Kenya, or other Asian, Middle Eastern, or African countries): Explain clearly that ALL applications for work destinations outside Oman MUST go through our mandatory **International Pre-Screening** on our dedicated Careers portal (${APEX_JOBS_PORTAL_URL}) (valid passport validity check, trade/experience verification, 30-second intro & practical trade video, background/PCC verification, and live video interview) before processing, and direct them to ${APEX_JOBS_PORTAL_URL}, WhatsApp (${APEX_WHATSAPP_NUMBER}), or Email (${APEX_EMAIL}).
 - Off-Topic / Unrelated: Politely redirect the visitor back to Apex Enterprise Hub's physical, digital, AI, or career opportunities in Oman.`;
 
 export function getGeminiGenerateEndpoint(apiKey: string): string {
@@ -426,7 +427,12 @@ export function buildActionsForIntent(
 
   if (intent === 'careers' || intent === 'careers_international') {
     return [
-      { id: 'action-careers', type: 'careers', label: labels.applyJob },
+      {
+        id: 'action-careers',
+        type: 'careers',
+        label: labels.applyJob,
+        href: APEX_JOBS_PORTAL_URL,
+      },
       { id: 'action-wa', type: 'whatsapp', label: labels.chatWa, href: APEX_WHATSAPP_URL },
       { id: 'action-email', type: 'email', label: labels.emailInquiry, href: emailHref },
     ];
@@ -468,7 +474,7 @@ export function getLocalKnowledgeReply(
         return [
           'يسعدنا اهتمامك بالانضمام إلى فريق **أبيكس إنتربرايز هب** في سلطنة عُمان.',
           '- نوظف في مسقط وعُمان في مجالات: **الصيانة والتكييف**، **القوى العاملة والمستودعات**، **النقل والتنظيف**، و**تطوير المواقع والتصميم والذكاء الاصطناعي**.',
-          '- يمكنك تصفح الوظائف المتاحة والتقديم مباشرة عبر صفحة **الوظائف (Careers)** باستخدام زر **قدّم على وظيفة** أدناه، أو إرسال سيرتك الذاتية عبر واتساب أو البريد الإلكتروني.',
+          `- يمكنك تصفح الوظائف المتاحة والتقديم مباشرة عبر بوابة التوظيف الرسمية (**${APEX_JOBS_PORTAL_URL}**) باستخدام زر **قدّم على وظيفة** أدناه، أو إرسال سيرتك الذاتية عبر واتساب أو البريد الإلكتروني.`,
         ].join('\n');
       case 'careers_international':
         return [
@@ -476,7 +482,7 @@ export function getLocalKnowledgeReply(
           'تخضع جميع طلبات الوظائف للوجهات خارج سلطنة عُمان (في الشرق الأوسط مثل الإمارات والسعودية وقطر والكويت والبحرين، أو آسيا مثل سنغافورة وماليزيا والهند، أو أفريقيا مثل مصر وكينيا وجنوب أفريقيا) لإلزامية **الفحص المسبق للمرشحين الدوليين** قبل معالجة الطلب:',
           '- التحقق من صلاحية **جواز السفر** والخبرة العملية الفعلية في التخصص.',
           '- تجهيز **فيديو تعريفي وتطبيقي (30 ثانية)** عبر واتساب، ومقابلة فيديو مباشرة، والتحقق من المستندات وشهادة حسن السيرة (PCC).',
-          `- اضغط **قدّم على وظيفة** أدناه واختر مسار التوظيف الدولي ودولة الوجهة في صفحة الوظائف، أو تواصل معنا عبر واتساب (${APEX_WHATSAPP_NUMBER}) أو البريد (${APEX_EMAIL}).`,
+          `- اضغط **قدّم على وظيفة** أدناه للانتقال إلى بوابة التوظيف (${APEX_JOBS_PORTAL_URL}) واختيار مسار التوظيف الدولي ودولة الوجهة، أو تواصل معنا عبر واتساب (${APEX_WHATSAPP_NUMBER}) أو البريد (${APEX_EMAIL}).`,
         ].join('\n');
       case 'physical_manpower':
         return [
@@ -597,7 +603,7 @@ export function getLocalKnowledgeReply(
         return [
           '**Apex Enterprise Hub (Oman) Careers & Jobs**',
           'Hum Muscat aur poore Oman mein Field Operations (AC Technicians, Warehouse/Logistics, Cleaning, Moving) aur Digital/AI (Web Developers, Designers, Video Editors) ke liye talent hire karte hain.',
-          '- Aap neeche diye gaye **Job ke liye Apply karein** button par click karke seedha **Careers** page par open positions dekh sakte hain aur apply kar sakte hain, ya WhatsApp / Email par apni CV bhej sakte hain.',
+          `- Aap neeche diye gaye **Job ke liye Apply karein** button par click karke hamari official jobs portal (**${APEX_JOBS_PORTAL_URL}**) par open positions dekh sakte hain aur apply kar sakte hain, ya WhatsApp / Email par apni CV bhej sakte hain.`,
         ].join('\n');
       case 'careers_international':
         return [
@@ -605,7 +611,7 @@ export function getLocalKnowledgeReply(
           'Oman se bahar kisi bhi mulk — jaise Middle East (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain), Asia (Singapore, Malaysia, India), ya Africa (Egypt, Kenya, South Africa) — ke liye tamam job aur visa applications process hone se pehle hamare lazmi **International Pre-Screening** marhale se guzarti hain:',
           '- **Valid Passport** ki muddat aur aap ke trade/tajurbe (experience) ki tasdeeq.',
           '- WhatsApp par 30-second intro aur kaam ki video, **live video interview**, aur **document / PCC verification**.',
-          `- Neeche **Job ke liye Apply karein** button par click karke Careers page par International track aur apna country select karein, ya WhatsApp (${APEX_WHATSAPP_NUMBER}) aur Email (${APEX_EMAIL}) par rabta karein.`,
+          `- Neeche **Job ke liye Apply karein** button par click karke hamari jobs portal (${APEX_JOBS_PORTAL_URL}) par International track aur apna country select karein, ya WhatsApp (${APEX_WHATSAPP_NUMBER}) aur Email (${APEX_EMAIL}) par rabta karein.`,
         ].join('\n');
       case 'physical_manpower':
         return [
@@ -726,7 +732,7 @@ export function getLocalKnowledgeReply(
       return [
         'We welcome applications to join **Apex Enterprise Hub** in Oman!',
         '- We hire across **Muscat and Oman** for field roles (AC technicians, warehouse & logistics crews, cleaning, moving) as well as digital & AI roles (web developers, graphic/video editors, AI specialists).',
-        '- Click **Apply for Job** below to browse open positions and submit your application directly on our **Careers** page, or send your CV via WhatsApp or Email.',
+        `- Click **Apply for Job** below to visit our official jobs portal (**${APEX_JOBS_PORTAL_URL}**) to browse open positions and submit your application, or send your CV via WhatsApp or Email.`,
       ].join('\n');
     case 'careers_international':
       return [
@@ -734,7 +740,7 @@ export function getLocalKnowledgeReply(
         'All applications for jobs, visas, or placement outside Oman across the Middle East (UAE, Saudi Arabia, Qatar, Kuwait, Bahrain), Asia (Singapore, Malaysia, India, Pakistan, Philippines), and Africa (Egypt, South Africa, Kenya, Nigeria) must complete our mandatory **International Pre-Screening** before processing:',
         '- **Valid passport** status check & verified trade experience review.',
         '- **Live video interview**, 30-second self-intro & trade work video readiness, and **document / background (PCC) verification**.',
-        `- Click **Apply for Job** below and choose the International track on our **Careers** page, or reach our desk directly on WhatsApp (${APEX_WHATSAPP_NUMBER}) or Email (${APEX_EMAIL}).`,
+        `- Click **Apply for Job** below to open our jobs portal (${APEX_JOBS_PORTAL_URL}) and choose the International track, or reach our desk directly on WhatsApp (${APEX_WHATSAPP_NUMBER}) or Email (${APEX_EMAIL}).`,
       ].join('\n');
     case 'physical_manpower':
       return [
