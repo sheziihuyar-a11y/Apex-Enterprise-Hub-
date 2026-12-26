@@ -40,7 +40,7 @@ export const ApexLogo: React.FC<ApexLogoProps> = React.memo(({
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
-        className="w-7 h-7 sm:w-[34px] sm:h-[34px] shrink-0"
+        className="w-7 h-7 sm:w-8 sm:h-8 2xl:w-[34px] 2xl:h-[34px] shrink-0"
       >
         <path
           d="M32 6L58 54H44.5L32 30.5L19.5 54H6L32 6Z"
@@ -53,7 +53,7 @@ export const ApexLogo: React.FC<ApexLogoProps> = React.memo(({
       </svg>
       {showWordmark && (
         <span
-          className={`font-display text-[15px] sm:text-base lg:text-lg font-extrabold tracking-tight whitespace-nowrap ${textColor}`}
+          className={`font-display text-[15px] sm:text-[15px] 2xl:text-lg font-extrabold tracking-tight whitespace-nowrap ${textColor}`}
         >
           Apex Enterprise Hub
         </span>

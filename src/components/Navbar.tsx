@@ -28,15 +28,17 @@ interface NavLinkItem {
   id: string;
   en: string;
   ar: string;
+  shortEn?: string;
+  shortAr?: string;
   externalHref?: string;
 }
 
 const NAV_LINKS: NavLinkItem[] = [
   { id: 'home', en: 'Home', ar: 'الرئيسية' },
-  { id: 'about', en: 'About Us', ar: 'من نحن' },
+  { id: 'about', en: 'About Us', shortEn: 'About', ar: 'من نحن' },
   { id: 'services', en: 'Services', ar: 'الخدمات' },
-  { id: 'physical-solutions', en: 'Physical Solutions', ar: 'الحلول الميدانية' },
-  { id: 'digital-ai', en: 'Digital & AI', ar: 'الرقمنة والذكاء الاصطناعي' },
+  { id: 'physical-solutions', en: 'Physical Solutions', shortEn: 'Physical', ar: 'الحلول الميدانية', shortAr: 'الميدانية' },
+  { id: 'digital-ai', en: 'Digital & AI', ar: 'الرقمنة والذكاء الاصطناعي', shortAr: 'الرقمنة وAI' },
   { id: 'why-apex', en: 'Why Apex', ar: 'لماذا أبيكس' },
   { id: 'contact', en: 'Contact', ar: 'تواصل معنا' },
   { id: 'careers', en: 'Careers', ar: 'الوظائف', externalHref: APEX_JOBS_PORTAL_URL },
@@ -103,7 +105,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
   return (
     <header className="fixed top-0 inset-x-0 z-50 px-2 sm:px-4 pt-2 sm:pt-3 pointer-events-none">
       <div
-        className={`pointer-events-auto max-w-full w-full px-2 sm:px-4 h-14 lg:h-[68px] rounded-2xl flex items-center justify-between gap-1.5 sm:gap-2.5 transition-all duration-300 backdrop-blur-2xl saturate-150 border apex-lit-border ${
+        className={`pointer-events-auto max-w-full w-full px-2.5 sm:px-3.5 2xl:px-4 h-14 lg:h-[68px] rounded-2xl flex items-center justify-between gap-1.5 sm:gap-2 transition-all duration-300 backdrop-blur-2xl saturate-150 border apex-lit-border ${
           scrolled || mobileOpen
             ? 'bg-white/88 dark:bg-[#17191D]/90 border-black/[0.1] dark:border-white/[0.18]'
             : 'bg-white/76 dark:bg-[#17191D]/78 border-black/[0.08] dark:border-white/[0.14]'
@@ -125,10 +127,22 @@ const NavbarComponent: React.FC<NavbarProps> = ({
         {/* Zone 2: Desktop Single-Line Expressive Glass Navigation */}
         <nav
           aria-label="Primary Navigation"
-          className="hidden xl:flex items-center gap-1 text-xs font-medium"
+          className="hidden xl:flex items-center justify-center gap-0.5 2xl:gap-1 text-[11.5px] 2xl:text-xs font-medium min-w-0"
         >
           {NAV_LINKS.map((link) => {
             const isActive = activeSection === link.id;
+            const fullLabel = link[language];
+            const compactLabel = language === 'en' ? (link.shortEn || link.en) : (link.shortAr || link.ar);
+            const hasCompactDiff = compactLabel !== fullLabel;
+            const labelContent = hasCompactDiff ? (
+              <>
+                <span className="2xl:hidden">{compactLabel}</span>
+                <span className="hidden 2xl:inline">{fullLabel}</span>
+              </>
+            ) : (
+              fullLabel
+            );
+
             if (link.externalHref) {
               return (
                 <a
@@ -138,9 +152,11 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                   rel="noopener noreferrer"
                   onClick={() => setMobileOpen(false)}
                   data-testid={`nav-link-${link.id}`}
-                  className="relative px-2 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E51E26] text-[#374151] dark:text-white/75 hover:text-[#E51E26] dark:hover:text-[#E51E26]"
+                  aria-label={hasCompactDiff ? fullLabel : undefined}
+                  title={hasCompactDiff ? fullLabel : undefined}
+                  className="relative px-1.5 2xl:px-2 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E51E26] text-[#374151] dark:text-white/75 hover:text-[#E51E26] dark:hover:text-[#E51E26]"
                 >
-                  <span className="relative z-10">{link[language]}</span>
+                  <span className="relative z-10">{labelContent}</span>
                 </a>
               );
             }
@@ -149,7 +165,9 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                 key={link.id}
                 href={`#${link.id}`}
                 onClick={(e) => handleLinkClick(e, link.id)}
-                className={`relative px-2 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E51E26] ${
+                aria-label={hasCompactDiff ? fullLabel : undefined}
+                title={hasCompactDiff ? fullLabel : undefined}
+                className={`relative px-1.5 2xl:px-2 py-1.5 rounded-xl whitespace-nowrap shrink-0 transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E51E26] ${
                   isActive
                     ? 'text-[#E51E26] dark:text-white hover:text-[#E51E26] dark:hover:text-[#E51E26] font-semibold'
                     : 'text-[#374151] dark:text-white/75 hover:text-[#E51E26] dark:hover:text-[#E51E26]'
@@ -163,7 +181,7 @@ const NavbarComponent: React.FC<NavbarProps> = ({
                     className="absolute inset-0 rounded-xl bg-black/[0.06] dark:bg-white/[0.12] border border-black/[0.06] dark:border-white/[0.14]"
                   />
                 )}
-                <span className="relative z-10">{link[language]}</span>
+                <span className="relative z-10">{labelContent}</span>
               </a>
             );
           })}
@@ -272,7 +290,8 @@ const NavbarComponent: React.FC<NavbarProps> = ({
               setMobileOpen(false);
               onSelectConsultation();
             }}
-            className="hidden sm:inline-flex items-center justify-center px-3 py-2 text-xs font-semibold text-white bg-[#E51E26] hover:bg-[#c8181f] rounded-xl shadow-[0_10px_24px_-8px_rgba(229,30,38,0.55)] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
+            data-testid="navbar-cta-consultation"
+            className="hidden sm:inline-flex items-center justify-center px-2.5 2xl:px-3.5 py-2 text-[11.5px] 2xl:text-xs font-semibold text-white bg-[#E51E26] hover:bg-[#c8181f] rounded-xl shadow-[0_10px_24px_-8px_rgba(229,30,38,0.55)] transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E51E26]"
           >
             {language === 'en' ? 'Get a Free Consultation' : 'احصل على استشارة مجانية'}
           </motion.button>
